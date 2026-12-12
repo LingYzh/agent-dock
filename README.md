@@ -4,6 +4,8 @@ Manage Antigravity, Claude Code and DeepSeek Harness as local ACP subagents from
 
 **Windows beta · `1.1.0-beta.4` · MIT**
 
+For the development snapshot with native DSH providers, follow the [cross-device setup guide for `5c36ae5` (中文)](docs/agent-dock-setup-5c36ae5.md). The marketplace commands below install the earlier tagged beta.
+
 Agent Dock provides root tools to create, configure, prompt, inspect, cancel and close agents. Its panel displays conversations, received thought text, grouped tool calls, permission requests, usage and archives. Chats using the same installation share the same agents. Sessions survive bridge restarts when their provider supports recovery; interrupted tasks and approvals are never automatically replayed.
 
 This is a community Git marketplace plugin, not an official OpenAI directory listing. It does not include an Agent subscription, API credits, provider credentials or conversations.

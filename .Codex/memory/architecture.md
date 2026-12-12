@@ -2,6 +2,7 @@
 
 ## Optional DeepSeek Harness
 
+- For the Windows development snapshot at `5c36ae5`, follow [the cross-device setup guide](../../docs/agent-dock-setup-5c36ae5.md). Its package version matches the earlier beta tag. Prepare with `-SkipPluginRegistration` and register the local checkout to keep the intended runtime.
 - Resolve the private Node executable and CLI under the installation's `dsh` directory. Start `acp` with an isolated profile, DSH home, caches and temporary directories. DSH owns provider configuration and credentials. Never generate provider patches or depend on a local proxy. Permission requests use the normal bridge queue.
 - Edit `<home>/dsh/data/profiles/acp/cordis.patch.yml` for the native ACP profile. The previous `responses.json` and `catalogs` are unused. Pool by native profile content and .env modification time so an edit applies to new sessions while prior sessions keep their process.
 - Retain all ACP provider groups and opaque model selectors through setup, worktrees and `session/resume`. Bare IDs must be unambiguous. Only legacy DSH journals storing bare IDs restore via the original openai route. Empty reasoning effort is an offered provider default.
