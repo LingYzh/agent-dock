@@ -1,10 +1,17 @@
 import { Lexer } from 'marked';
 
-const tokenFields = ['inputTokens', 'outputTokens', 'thoughtTokens', 'cachedReadTokens', 'cachedWriteTokens', 'totalTokens'];
+const tokenFields = ['inputTotalTokens', 'inputTokens', 'outputTokens', 'thoughtTokens', 'cachedReadTokens', 'cachedWriteTokens', 'totalTokens'];
 const inputFields = ['inputTokens', 'cachedReadTokens', 'cachedWriteTokens'];
 
 export function cacheHitRate(usage) {
-    if (usage.cacheInputComplete === false || !inputFields.every((key) => Number.isFinite(usage[key]) && usage[key] >= 0)) return null;
+    if (usage.cacheInputComplete === false) return null;
+    // Responses input_tokens already includes reads and writes. A missing
+    // write count does not invalidate an explicit read / total pair.
+    if (Number.isFinite(usage.inputTotalTokens)) {
+        const { inputTotalTokens: total, cachedReadTokens: read } = usage;
+        return total > 0 && Number.isFinite(read) && read >= 0 && read <= total ? read / total * 100 : null;
+    }
+    if (!inputFields.every((key) => Number.isFinite(usage[key]) && usage[key] >= 0)) return null;
     const totalInput = inputFields.reduce((sum, key) => sum + usage[key], 0);
     return totalInput > 0 ? usage.cachedReadTokens / totalInput * 100 : null;
 }
@@ -64,15 +71,19 @@ export function parseUsageReport(text, at) {
     };
 }
 
-export function usageSummary(agent) {
+export function usageSummary(agent, memo = {}) {
     const events = agent.events || [];
-    const reports = {};
-    const session = { turns: 0, cacheInputComplete: true };
-    let turn;
-    let turnAt;
-    let command;
-    let text = '';
-    for (const event of events) {
+    const reports = { ...memo.reports };
+    const session = { turns: 0, cacheInputComplete: true, ...memo.session };
+    let { turn, turnAt, command, text = '' } = memo;
+    for (let index = memo.cursor || 0; index < events.length; index++) {
+        const event = events[index];
+        const update = event.params?.update;
+        if (update?.sessionUpdate === 'usage_update') {
+            memo.context = update;
+            if (update.cost) memo.cost = update.cost;
+        }
+        if (update?.sessionUpdate === 'available_commands_update') memo.commands = update.availableCommands;
         if (event.method === 'bridge/prompt') {
             command = event.params?.text?.trim().match(/^\/(usage|context)$/)?.[1];
             text = '';
@@ -85,28 +96,34 @@ export function usageSummary(agent) {
             text = '';
             continue;
         }
-        if (!event.params?.usage) continue;
+        if (!event.params?.usage) {
+            if (agent.provider === 'dsh') session.cacheInputComplete = false;
+            continue;
+        }
         turn = event.params.usage;
         turnAt = event.at;
         session.turns++;
-        if (!inputFields.every((key) => Number.isFinite(turn[key]) && turn[key] >= 0)) session.cacheInputComplete = false;
+        if (Number.isFinite(turn.inputTotalTokens) ? !Number.isFinite(turn.cachedReadTokens) :
+            !inputFields.every((key) => Number.isFinite(turn[key]) && turn[key] >= 0)) session.cacheInputComplete = false;
         for (const key of tokenFields) {
             if (Number.isFinite(turn[key])) session[key] = (session[key] || 0) + turn[key];
         }
     }
-    for (const report of Object.values(reports)) report.stale = Boolean(turnAt && report.at && turnAt > report.at);
+    // Keep the running totals independent of the report-only fallback.
+    Object.assign(memo, { cursor: events.length, turn, turnAt, command, text, session: { ...session }, reports });
+    for (const [key, report] of Object.entries(reports)) reports[key] = { ...report, stale: Boolean(turnAt && report.at && turnAt > report.at) };
     // Local commands may be the only usage source before the first model turn.
     if (!session.turns && reports.usage) {
         Object.assign(session, reports.usage.reportedTokens);
         session.fromReport = true;
         session.approximate = reports.usage.approximateTokens;
     }
-    const context = agent.contextUsage || events.filter((event) => event.params?.update?.sessionUpdate === 'usage_update').at(-1)?.params.update;
-    const commands = agent.availableCommands || events.filter((event) => event.params?.update?.sessionUpdate === 'available_commands_update').at(-1)?.params.update.availableCommands || [];
+    const context = agent.contextUsage || memo.context;
+    const commands = agent.availableCommands || memo.commands || [];
     return {
         turn, turnAt, session, reports,
         context: Number.isFinite(context?.used) && Number.isFinite(context?.size) && context.used >= 0 && context.size > 0 ? { used: context.used, size: context.size } : null,
-        cost: context?.cost || events.filter((event) => event.params?.update?.sessionUpdate === 'usage_update' && event.params.update.cost).at(-1)?.params.update.cost,
+        cost: context?.cost || memo.cost,
         commands: commands.map((item) => item.name)
     };
 }

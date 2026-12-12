@@ -30,11 +30,44 @@ function preview(text, seq, source) {
     return { text: `${text.slice(0, head)}\n…\n${text.slice(tail)}`, ref: { seq, source, length: text.length } };
 }
 
+function messageText(event) {
+    if (event.method === 'bridge/prompt') return event.params.text;
+    if (event.method === 'bridge/error') return event.params.message;
+    const update = event.params?.update;
+    if (['agent_message_chunk', 'agent_thought_chunk'].includes(update?.sessionUpdate)) return update.content?.text;
+}
+
+function projectMessage(event) {
+    const { seq, at, method, params = {} } = event;
+    const text = messageText(event);
+    const value = typeof text === 'string' && text.length > 16384 ? preview(text, seq, 'text') : { text };
+    const compact = { seq, ...(at !== undefined && { at }), method, params: {} };
+    if (value.ref) compact.textRef = value.ref;
+    if (method === 'bridge/prompt') compact.params.text = value.text;
+    else if (method === 'bridge/error') compact.params.message = value.text;
+    else if (method === 'bridge/recovered') compact.params = { recreated: params.recreated, interrupted: params.interrupted };
+    else if (method === 'bridge/permission_resolved') compact.params = { optionKind: params.optionKind, outcome: { outcome: params.outcome?.outcome } };
+    else if (method === 'bridge/turn_end') {
+        const { stopReason, usage } = params;
+        compact.params = { stopReason };
+        if (usage) compact.params.usage = Object.fromEntries(Object.entries(usage).filter(([key, count]) => key.endsWith('Tokens') && Number.isFinite(count)));
+    } else if (params.update) {
+        const { sessionUpdate, content } = params.update;
+        compact.params.update = { sessionUpdate };
+        if (text !== undefined) compact.params.update.content = { ...(content.type && { type: content.type }), text: value.text };
+    }
+    return compact;
+}
+
 export function compactPanelEvent(event) {
     const update = toolUpdate(event);
-    if (!update) return event;
     const cached = projections.get(event);
     if (cached) return cached;
+    if (!update) {
+        const compact = projectMessage(event);
+        projections.set(event, compact);
+        return compact;
+    }
     // Only fields rendered by the timeline travel in normal sync. The original
     // event (including input, metadata and structured results) stays intact.
     const projected = { sessionUpdate: update.sessionUpdate, toolCallId: update.toolCallId };
@@ -55,6 +88,7 @@ export function panelDetail(agent, { seq, source, offset = 0 }) {
     if (!event || event.seq !== seq) throw new Error('Unknown session event');
     let text;
     if (source === 'event') text = JSON.stringify(event, null, 4);
+    else if (source === 'text' && typeof messageText(event) === 'string') text = messageText(event);
     else if (['rawOutput', 'content'].includes(source) && toolUpdate(event)) text = outputText(event.params.update, source);
     else throw new Error('Unknown panel detail source');
     if (offset > text.length || safeEnd(text, offset) !== offset) throw new Error('Invalid detail offset');

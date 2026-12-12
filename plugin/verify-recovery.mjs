@@ -29,9 +29,10 @@ function recording(agent, method, params) {
     applySessionEvent(agent, event);
     store.append(agent, event);
 }
-function fakeClient({ missing = false, unsupported = false, mismatch = false } = {}) {
+function fakeClient({ missing = false, unsupported = false, mismatch = false, extraMode } = {}) {
     const calls = [];
     const options = structuredClone(config);
+    if (extraMode) options[2].options.push({ value: extraMode });
     options[0].currentValue = 'gemini-4-argon';
     return { calls, stopped:false, async request(method, args) {
         calls.push({method,args});
@@ -63,6 +64,19 @@ store.checkpoint(creating);
 await restoreSession(creating, () => fakeClient(), recording);
 assert.equal(creating.status, 'idle');
 assert.equal(creating.configOptions[0].currentValue, 'gemini-3.8-flash');
+
+for (const mode of ['auto', 'bypassPermissions']) {
+    const cc = { id: randomUUID(), provider: 'claude', cwd: directory, status: 'completed', sessionId: 'saved-cc',
+        configOptions: [{ ...config[2], currentValue: mode }], events: [{ method: 'bridge/prompt' }] };
+    store.checkpoint(cc);
+    const ccClient = fakeClient({ extraMode: mode });
+    await restoreSession(cc, () => ccClient, recording);
+    assert.equal(cc.status, 'completed');
+    assert.equal(cc.configOptions[2].currentValue, mode);
+    const load = ccClient.calls.find(({ method }) => method === 'session/load');
+    assert.notEqual(load.args._meta?.claudeCode?.options?.allowDangerouslySkipPermissions, false);
+    assert.ok(!ccClient.calls.some(({ method }) => method === 'session/prompt'));
+}
 
 for (const [label, setup, expected] of [
     ['closed-history-missing', {missing:true,history:true}, 'error'],

@@ -76,6 +76,13 @@ try {
         return result;
     }
     await until(async () => (await call('agent_list')).agents.every((agent) => agent.status === 'completed'));
+    const list = await call('agent_list');
+    assert.ok(!('configOptions' in list.agents[0]));
+    assert.ok((await call('agent_list', { detailed: true })).agents.every(item => Array.isArray(item.configOptions)));
+    const prefix = await call('agent_get', { id: slow.id, limit: 10 });
+    assert.equal(prefix.cursor, 10);
+    assert.equal(prefix.hasMore, true);
+    assert.deepEqual((await call('agent_wait', { id: slow.id, after: 10, limit: 3 })).events, events.slice(10, 13));
     const first = await call('panel_sync', panelSyncArgs(undefined, slow.id));
     let loaded = first.agent;
     assert.equal(loaded.cursor, loaded.sourceCursor);
@@ -121,6 +128,18 @@ try {
     assert.equal(reopened.archive.acp.state, 'timeout');
     assert.deepEqual(reopened.events.slice(0, events.length), events);
     assert.equal(reopened.events.filter((event) => event.method === 'bridge/closed').length, 1);
+    await call('panel_manage', { id: slow.id, pinned: true, name: '  重命名  ' });
+    await call('panel_manage', { id: slow.id, name: ' ' }, false);
+    const saved = store.load(true).find(agent => agent.id === slow.id);
+    assert.equal(saved.name, '重命名');
+    assert.equal(saved.pinned, true);
+    assert.equal(saved.events, undefined);
+    assert.equal(saved.savedCursor, reopened.events.length + 1);
+    assert.equal(store.read(slow.id).name, saved.name);
+    const hit = await call('panel_search', { id: slow.id, query: 'Synthetic turn 421' });
+    assert.equal(hit.matches[0].seq, 421 * 3 + 1);
+    const exported = await call('panel_export', { id: slow.id });
+    assert.match(await readFile(exported.file, 'utf8'), /Synthetic turn 1199/);
     console.log(JSON.stringify({ passed: true, events: events.length, firstPage: first.agent.events.length, archive: ['timeout', 'provider error', 'disk failure', 'idempotent'], usage: 6000 }));
 } finally {
     if (bridge.exitCode === null) {

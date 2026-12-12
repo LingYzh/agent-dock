@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>全境封锁系列 UI · 交互样例</title>
+    <link rel="stylesheet" href="division.css">
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; text-wrap: pretty; }
+        .terrain {
+            position: fixed; inset: 0; z-index: -1; pointer-events: none;
+            background:
+                radial-gradient(ellipse at 94% 10%, #95502d4d, transparent 42%),
+                radial-gradient(ellipse at 3% 36%, #41607480, transparent 55%),
+                radial-gradient(ellipse at 88% 92%, #29445180, transparent 50%), var(--dv-bg);
+        }
+        .terrain svg { width: 100%; height: 100%; opacity: .47; }
+        [data-dv-contrast="high"] .terrain { display: none; }
+        @media print, (forced-colors: active), (prefers-reduced-transparency: reduce) {
+            .terrain { display: none; }
+        }
+        .sheet { max-width: 1232px; margin: auto; padding: clamp(16px, 4vw, 52px); }
+        .sheet :is(h1, h2, p) { margin: 0; }
+        .page-top, .tools, .playback, .choices, .sheet summary, .buttons, .lab-title, .switches {
+            display: flex; align-items: center; gap: 12px;
+        }
+        .page-top, .tools, .lab-title { justify-content: space-between; flex-wrap: wrap; }
+        .page-top { border-bottom: 1px solid var(--dv-line); padding-block-end: 16px; }
+        .page-top small, .index, .stage-tag, .time {
+            font: 500 .875rem/1.4 var(--dv-display); font-variant-numeric: tabular-nums;
+            letter-spacing: .08em; color: var(--dv-muted);
+        }
+        .index, .stage-tag { color: var(--dv-accent); }
+        .page-top small { letter-spacing: .18em; }
+        .page-top span { color: var(--dv-muted); font-size: .875rem; }
+        .page-top i { display: inline-block; width: 9px; height: 9px; margin-right: 10px; background: var(--dv-accent); }
+        .sheet h1 { font-size: clamp(1.7rem, 4.3vw, 3.25rem); font-weight: 300; line-height: 1.25; margin: 24px 0; }
+        .sheet h1 span { color: var(--dv-accent); }
+        .lab {
+            border: 1px solid var(--dv-line);
+            box-shadow: inset 0 1px 0 #effbff12;
+            padding: clamp(12px, 2.4vw, 28px);
+        }
+        .lab-title { color: var(--dv-muted); font-size: .9rem; }
+        .lab-title h2 { color: var(--dv-text); font-size: 1.1rem; font-weight: 500; }
+        .scene { display: grid; grid-template-columns: 21% minmax(0, 1fr); gap: 24px; align-items: center; margin: 20px 0; }
+        .modes { display: grid; gap: 9px; }
+        .modes button { min-height: 56px; gap: 14px; }
+        .modes button:where([aria-pressed="false"]) { --dv-row-bg: var(--dv-panel); }
+        .modes :is(button:focus-visible, button:hover) { color: var(--dv-text); }
+        .modes button[aria-pressed="true"] .index { color: var(--dv-focus); }
+        .modes button[aria-pressed="false"] .index { color: var(--dv-muted); }
+        .view {
+            position: relative; background-color: var(--dv-title); isolation: isolate;
+            background-image: linear-gradient(90deg, #d7ebf709 1px, transparent 1px), linear-gradient(#d7ebf709 1px, transparent 1px);
+            background-size: 24px 24px;
+            display: grid; grid-template-columns: minmax(0, 1fr) min(35%, 224px);
+            align-items: center; padding: clamp(20px, 3vw, 36px); gap: 12px; min-height: 252px;
+        }
+        .layer { position: absolute; pointer-events: none; inset: 0; transform-origin: left; }
+        .old { background: var(--dv-selected); border: 1px solid var(--dv-boundary); opacity: 0; }
+        .new { background: linear-gradient(112deg, var(--dv-plate), transparent 86%); border: 1px solid var(--dv-line); }
+        .trace { height: 2px; background: linear-gradient(90deg, var(--dv-accent), #ff8a2740); }
+        .pin { background: var(--dv-accent); width: 7px; height: 7px; inset: -2px auto auto -3px; transform-origin: center; }
+        .view-copy, .clock { position: relative; }
+        .view-copy h3 {
+            font-size: clamp(1.5rem, 3.4vw, 2.6rem);
+            margin: 8px 0 16px;
+            font-weight: 400;
+            line-height: 1.32;
+        }
+        .view-copy p { max-width: 25em; line-height: 1.7; color: var(--dv-text); }
+        .clock { display: grid; place-items: center; aspect-ratio: 1; }
+        .clock svg { position: absolute; width: 100%; height: 100%; color: var(--dv-boundary); }
+        .clock circle { fill: none; stroke: currentColor; }
+        .clock .arc { color: var(--dv-accent); }
+        .clock .busy { display: none; color: var(--dv-accent); }
+        .clock[data-loading="true"] .busy { display: inline; }
+        .clock[data-loading="true"] :is(.time, .measured) { display: none; }
+        .clock .loading-text { font-size: clamp(.875rem, 1.6vw, 1.25rem); letter-spacing: .06em; text-align: center; }
+        .clock .loading-text small { margin-top: 2px; font-size: .7em; letter-spacing: .12em; }
+        .clock .dv-counter { color: var(--dv-focus); }
+        @media (forced-colors: active) {
+            .clock .dv-orbit { color: Highlight; }
+        }
+        .clock .time { font-size: clamp(1.5rem, 3.4vw, 2.8rem); line-height: 1.1; letter-spacing: -.03em; color: var(--dv-text); text-align: center; }
+        .clock small { display: block; color: var(--dv-muted); font: .9rem/1.4 var(--dv-display); }
+        .playback { margin-top: 8px; gap: 16px; }
+        .playback input { flex: 1; min-width: 0; margin: 0; height: 44px; cursor: pointer; }
+        .playback .time { min-width: 6em; text-align: end; color: var(--dv-text); }
+        .playback .dv-button { min-width: 6.75rem; }
+        .tools { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--dv-line); font-size: .94rem; }
+        .tools details { position: relative; }
+        .sheet summary { list-style: none; }
+        .sheet summary::-webkit-details-marker { display: none; }
+        .tools svg, .playback svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+        summary svg { transition: transform var(--dv-change); }
+        details[open]:not(.leaving) summary svg { transform: rotate(180deg); }
+        #speed, .speed label { font-family: var(--dv-display); }
+        .tools .speed.dv-stack {
+            --dv-pop-ms: 57;
+            --dv-spread-ms: 168;
+            --dv-offset-x: calc(-3 * var(--dv-gap));
+            --dv-offset-y: calc(3 * var(--dv-gap));
+            display: grid; position: absolute; z-index: 2; gap: 7px;
+            padding: 15px 12px 12px; margin: 0; inset: auto 0 calc(100% + 12px) 0;
+            transform-origin: center bottom;
+        }
+        .speed label { cursor: pointer; gap: 6px; white-space: nowrap; }
+        .switches, .choices { flex-wrap: wrap; gap: 10px 12px; }
+        .switches .dv-row { inline-size: auto; }
+        .note { color: var(--dv-muted); font-size: .875rem; margin-block-start: 16px !important; }
+        .sheet dialog h2 { font-size: 1.5rem; font-weight: 500; margin: 8px 0; }
+        .sheet dialog p { color: var(--dv-muted); }
+        .buttons { justify-content: flex-end; margin-top: 24px; flex-wrap: wrap; }
+        .leaving .speed, dialog.leaving .buttons { pointer-events: none; }
+        .dv-ui[data-dv-contrast="high"] :is(.lab, .view, .new) { background: var(--dv-panel); }
+        #type-specimen { margin: 28px 0; }
+        #type-specimen figcaption { color: var(--dv-muted); font-size: .94rem; margin-bottom: 12px; }
+        .type-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 208px;
+            border: 1px solid var(--dv-line);
+        }
+        .type-sample {
+            display: grid;
+            place-items: center;
+            min-height: 232px;
+            padding: 40px 32px;
+            isolation: isolate;
+            background:
+                repeating-linear-gradient(0deg, #d7ebf708 0 1px, transparent 1px 4px),
+                radial-gradient(ellipse at 76% 24%, #64859875, var(--dv-panel));
+        }
+        .type-sample strong {
+            font-weight: 400;
+            font-size: clamp(1.75rem, 4.2vw, 3.25rem);
+            line-height: 1.2;
+            letter-spacing: .025em;
+            text-align: center;
+            text-wrap: balance;
+        }
+        .type-parts { padding: 16px 20px; display: grid; gap: 8px; font-size: .94rem; }
+        .type-parts label { min-height: 44px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
+        .type-parts input { margin: 0; cursor: pointer; }
+        #distance { width: 100%; height: 36px; }
+        #distance-value { margin-left: auto; color: var(--dv-muted); }
+        .specimen-actions, .font-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+        .specimen-actions .dv-button, .font-actions .dv-button { font-size: .92rem; }
+        .specimen-actions span, .font-actions span { color: var(--dv-muted); font-size: .875rem; }
+        .font-proof { margin-top: 24px; border-top: 1px solid var(--dv-line); }
+        .font-proof div {
+            display: grid; grid-template-columns: minmax(102px, 22%) minmax(0, 1fr);
+            align-items: baseline; padding-block: 8px; border-bottom: 1px solid var(--dv-line);
+        }
+        .font-proof small { font: .85rem var(--dv-mono); color: var(--dv-muted); }
+        .font-proof span { font: clamp(1.25rem, 3.1vw, 2.5rem)/1.3 var(--dv-display); }
+        .font-actions [hidden] { display: none; }
+        [data-dv-contrast="high"] .type-sample { background: var(--dv-bg); }
+        @media (max-width: 820px) {
+            .scene { grid-template-columns: 1fr; gap: 16px; }
+            .modes { grid-template-columns: repeat(3, 1fr); }
+            .modes button { justify-content: center; gap: 8px; min-height: 44px; }
+            .view { min-height: 212px; }
+            .switches { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+            .switches .dv-row { justify-content: center; }
+        }
+        @media (max-width: 620px) {
+            .switches { grid-template-columns: repeat(2, 1fr); }
+        }
+        @media (max-width: 540px) {
+            .font-proof div { grid-template-columns: 1fr; gap: 4px; }
+            .type-layout { grid-template-columns: 1fr; }
+            .type-sample { min-height: 176px; }
+            .type-parts { grid-template-columns: 1fr 1fr; }
+            .type-parts [for="distance"], #distance { grid-column: 1 / -1; }
+            .index, .playback .time { display: none; }
+            .sheet h1 span { display: block; }
+            .modes button { padding-inline: 4px; }
+            .view { grid-template-columns: minmax(0, 1fr) 86px; padding: 16px; min-height: 0; }
+            .view-copy { display: contents; }
+            .view-copy h3 { margin: 0 0 6px; align-self: start; font-size: clamp(1.125rem, 5.75vw, 1.5rem); }
+            .stage-tag { align-self: end; }
+            .stage-tag, .view-copy h3, .view-copy p { position: relative; }
+            .view-copy p { grid-column: 1 / -1; min-height: 5.1em; }
+            .clock { grid-area: 1 / 2 / 3 / 3; }
+            .clock .time { font-size: 1.25rem; }
+            .clock small { font-size: .72rem; }
+            .clock .loading-text { font-size: .8rem; }
+            .clock .loading-text small { display: none; }
+            .lab:has(#loading:checked) .playback .time { display: block; min-width: 0; font-size: .75rem; }
+            .lab:has(#loading:checked) .playback { gap: 8px; }
+            .lab:has(#loading:checked) .playback .dv-button { min-width: 0; }
+            .tools, .choices { gap: 12px; }
+            .type-parts { padding-inline: 12px; }
+            .type-parts label.dv-row { padding-inline: 6px; gap: 6px; }
+            .tools .dv-button { padding-inline: 8px; }
+        }
+        @media (max-width: 365px) {
+            .view { padding-inline: 12px; gap: 10px; }
+            .type-sample { padding-inline: 12px; }
+            .switches { gap: 8px; }
+        }
+    </style>
+</head>
+<body class="dv-ui">
+    <div class="terrain" aria-hidden="true">
+        <svg viewBox="0 0 1440 960" preserveAspectRatio="xMidYMid slice" fill="none">
+            <defs>
+                <pattern id="blocks" width="144" height="92" patternUnits="userSpaceOnUse" patternTransform="rotate(-26)">
+                    <path d="M0 0H144V92H0Z M0 46H144 M56 0V46 M100 46V92" stroke="#c2e3ee" stroke-opacity=".17"/>
+                    <path d="M6 7H48V38H6Z M64 7H136V38H64Z M6 53H92V85H6Z M108 53H136V85H108Z" fill="#b3d8e9" opacity=".055"/>
+                </pattern>
+                <radialGradient id="falloff"><stop offset=".26" stop-color="white" stop-opacity=".05"/><stop offset="1" stop-color="white"/></radialGradient>
+                <mask id="fringe"><rect width="1440" height="960" fill="url(#falloff)"/></mask>
+            </defs>
+            <g mask="url(#fringe)">
+                <path fill="url(#blocks)" d="M0 0H1440V960H0Z"/>
+                <g stroke="#d0e7ec" opacity=".22">
+                    <path d="M-20 275L498 22L620 -20 M-20 553L355 370L470 266L1070 -20 M881 995L818 864L845 739L832 684L1460 378 M834 690L1460 385 M1193 -10L1450 517" stroke-width="3"/>
+                    <circle cx="1258" cy="208" r="152" stroke-width="2"/>
+                    <circle cx="1258" cy="208" r="161" stroke-dasharray="1 7" stroke-width="8"/>
+                    <circle cx="1258" cy="208" r="234" stroke-dasharray="136 9 43 3"/>
+                </g>
+                <g stroke="#ff9b4e" opacity=".58">
+                    <path d="M-20 498L196 392L208 355L410 256 M880 32L1022 324L1258 208L1315 226L1460 156"/>
+                    <circle cx="196" cy="392" r="6"/><circle cx="1258" cy="208" r="9"/><circle cx="1258" cy="208" r="3" fill="#ff9b4e"/>
+                </g>
+            </g>
+        </svg>
+    </div>
+    <main class="sheet">
+        <header class="page-top">
+            <small><i></i>UI FIELD GUIDE</small>
+            <span>跨项目参考版　1.6</span>
+        </header>
+        <h1 class="dv-depth dv-project">全境封锁系列 <span>UI 交互样例</span></h1>
+        <section class="lab dv-glass" aria-labelledby="lab-name">
+            <div class="lab-title">
+                <h2 id="lab-name">面板交接</h2>
+                <span>切换场景，或拖动时间轴查看各层</span>
+            </div>
+            <div class="scene">
+                <div class="modes" role="group" aria-label="应用场景">
+                    <button class="dv-row dv-stack" aria-pressed="false"><span class="index">01</span>阅读</button>
+                    <button class="dv-row dv-stack" aria-pressed="true"><span class="index">02</span>操作</button>
+                    <button class="dv-row dv-stack" aria-pressed="false"><span class="index">03</span>监视</button>
+                </div>
+                <div class="view">
+                    <div class="layer old"></div>
+                    <div class="layer new"></div>
+                    <div class="layer trace"></div>
+                    <div class="layer pin"></div>
+                    <div class="view-copy">
+                        <span class="stage-tag">02 / CONTROL</span>
+                        <h3 class="dv-depth dv-project dv-backed">焦点移交</h3>
+                        <p>新选中边先亮，旧底板向后退。标题出现后，图标和辅助读数成组就位。</p>
+                    </div>
+                    <div class="clock" id="dial" data-loading="false">
+                        <svg viewBox="0 0 200 200" aria-hidden="true">
+                            <circle cx="100" cy="100" r="97" opacity=".25"/>
+                            <circle cx="100" cy="100" r="90" stroke-width="6" pathLength="120" stroke-dasharray=".23 1.77"/>
+                            <circle cx="100" cy="100" r="88" stroke-width="12" pathLength="120" stroke-dasharray=".4 9.6"/>
+                            <circle cx="100" cy="100" r="75" stroke-width="5" opacity=".2"/>
+                            <g class="measured">
+                                <circle class="arc" cx="100" cy="100" r="75" pathLength="300" stroke-width="5" transform="rotate(-90 100 100)"/>
+                                <circle cx="100" cy="100" r="64" pathLength="100" stroke-dasharray="32 5 18 45" opacity=".5"/>
+                            </g>
+                            <g class="busy">
+                                <g class="dv-orbit">
+                                    <circle cx="100" cy="100" r="75" pathLength="100" stroke-width="6" stroke-dasharray="26 2 3 2 1 66"/>
+                                    <circle cx="100" cy="100" r="75" pathLength="100" stroke-width="2" stroke-dasharray="24 76" stroke-dashoffset="24" opacity=".55"/>
+                                </g>
+                                <g class="dv-orbit dv-counter">
+                                    <circle cx="100" cy="100" r="63" pathLength="100" stroke-width="2" stroke-dasharray="16 34 16 34"/>
+                                </g>
+                            </g>
+                        </svg>
+                        <div class="time" aria-hidden="true"><span id="clock">300</span><small>ms</small></div>
+                        <div class="loading-text" hidden role="progressbar" aria-label="加载中">加载中<small aria-hidden="true">LOADING</small></div>
+                    </div>
+                </div>
+            </div>
+            <div class="playback">
+                <button class="dv-button dv-stack dv-primary" id="play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4 20 12 6 20Z"/></svg>
+                    <span>重播</span>
+                </button>
+                <input class="dv-slider" type="range" min="0" max="300" value="300" aria-label="转场时间，毫秒" id="position">
+                <span class="time"><span id="readout">300</span> / 300 ms</span>
+            </div>
+            <div class="tools">
+                <div class="choices">
+                    <details>
+                        <summary class="dv-button dv-stack">速度 <span id="speed">1.00×</span>
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                        </summary>
+                        <div class="speed dv-stack dv-project" role="group" aria-label="播放速度">
+                            <label class="dv-row dv-stack"><input type="radio" name="rate" value="1" checked>1.00×</label>
+                            <label class="dv-row dv-stack"><input type="radio" name="rate" value="0.5">0.50×</label>
+                            <label class="dv-row dv-stack"><input type="radio" name="rate" value="0.25">0.25×</label>
+                        </div>
+                    </details>
+                    <button id="open" class="dv-button dv-stack" aria-haspopup="dialog">打开弹窗</button>
+                </div>
+                <div class="switches">
+                    <label class="dv-row dv-stack"><input type="checkbox" id="loading" aria-controls="dial">环形加载</label>
+                    <label class="dv-row dv-stack"><input type="checkbox" id="glass" checked>毛玻璃</label>
+                    <label class="dv-row dv-stack"><input type="checkbox" id="contrast">高对比</label>
+                    <label class="dv-row dv-stack"><input type="checkbox" id="reduce">减弱动效</label>
+                </div>
+            </div>
+        </section>
+        <p class="note" id="note">拖到 96 ms，标题与承托面已经弹出，层距为零。选择 0.25 倍速查看下拉框和弹窗的进出，切换“毛玻璃”可比较背景材质。</p>
+        <figure id="type-specimen">
+            <figcaption>文字分层实验　主字和承托面一起淡入弹出，停稳后拉开层距。收起时先合层，再一同缩回淡出。</figcaption>
+            <div class="type-layout dv-glass">
+                <div class="type-sample"><strong class="dv-depth dv-project dv-backed">层叠投影</strong></div>
+                <div class="type-parts">
+                    <label class="dv-row dv-stack"><input type="checkbox" id="near" checked>近处暗影</label>
+                    <label class="dv-row dv-stack"><input type="checkbox" id="ghost" checked>远处浅影</label>
+                    <label class="dv-row dv-stack"><input type="checkbox" id="plate" checked>承托面</label>
+                    <label for="distance">目标层距 <output class="dv-value" id="distance-value" for="distance">1.0×</output></label>
+                    <input class="dv-slider" type="range" id="distance" min="0" max="6" value="1" step="0.5">
+                </div>
+            </div>
+            <div class="specimen-actions">
+                <button id="toggle-depth" class="dv-button dv-stack">收起投影</button>
+                <button id="flat-depth" class="dv-button dv-stack">停在零层距</button>
+                <button id="cycle-depth" class="dv-button dv-stack dv-primary">慢放进出</button>
+                <span id="phase-name">已展开</span>
+            </div>
+            <div class="font-proof" aria-label="显示字体的四档字重">
+                <div><small>300 Light</small><span style="font-weight:300">Field Guide 0123456789</span></div>
+                <div><small>400 Regular</small><span style="font-weight:400">Field Guide 0123456789</span></div>
+                <div><small>500 Medium</small><span style="font-weight:500">Field Guide 0123456789</span></div>
+                <div><small>700 Bold</small><span style="font-weight:700">Field Guide 0123456789</span></div>
+            </div>
+            <div class="font-actions">
+                <button id="pick-font" class="dv-button dv-stack">试用本地字体</button>
+                <input hidden type="file" id="font-file" accept=".woff2,.woff,.ttf,.otf">
+                <button hidden id="clear-font" class="dv-button dv-stack">恢复默认字体</button>
+                <span id="font-note" role="status">优先使用本机 Borda，内置 Chakra Petch。试用文件仅在此页生效。</span>
+            </div>
+        </figure>
+        <dialog class="dv-stack dv-project" aria-labelledby="question" aria-describedby="explanation">
+            <div class="dv-dialog-body">
+                <span class="stage-tag">DISPLAY</span>
+                <h2 id="question" class="dv-depth">恢复演示默认值？</h2>
+                <p id="explanation">回到操作场景和原速，恢复计时圆环、毛玻璃、默认对比度与文字分层。保留你的减弱动效偏好。</p>
+                <div class="buttons">
+                    <button class="dv-button dv-stack" id="cancel" autofocus>取消</button>
+                    <button class="dv-button dv-stack dv-primary" id="reset">恢复默认值</button>
+                </div>
+            </div>
+        </dialog>
+    </main>
+    <script>
+        const by = selector => document.querySelector(selector);
+        const modes = Array.from(document.querySelectorAll('.modes button'));
+        const stages = [
+            ['01 / READING', '阅读锚点', '翻页时只更新内容，保留阅读位置。用一条细线标明当前章节，让正文保持稳定。'],
+            ['02 / CONTROL', '焦点移交', '新选中边先亮，旧底板向后退。标题出现后，图标和辅助读数成组就位。'],
+            ['03 / MONITOR', '固定刻度', '刻度保持静止，数据弧只表示实际进度。拖动下方滑杆，比较弧长与读数的变化。']
+        ];
+        const reduce = by('#reduce');
+        const contrast = by('#contrast');
+        const glass = by('#glass');
+        const lessTransparency = matchMedia('(prefers-reduced-transparency: reduce)');
+        const supportsGlass = CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)');
+        let glassEnabled = true;
+        const preference = matchMedia('(prefers-reduced-motion: reduce)');
+        const note = by('#note').textContent;
+        const player = by('#play');
+        const range = by('#position');
+        const dial = by('#dial');
+        const loading = by('#loading');
+        const menu = by('details');
+        const menuPanel = by('.speed');
+        const dialog = by('dialog');
+        const oldPlate = by('.old');
+        const newPlate = by('.new');
+        const heading = by('.view-copy h3');
+        const description = by('.view-copy p');
+        const tag = by('.stage-tag');
+        const sample = by('.type-sample strong');
+        function projectionTiming(element) {
+            const style = getComputedStyle(element);
+            const pop = Number(style.getPropertyValue('--dv-pop-ms'));
+            const duration = pop + Number(style.getPropertyValue('--dv-spread-ms'));
+            return { duration, flatStop: pop / duration };
+        }
+        const { duration: projectionDuration, flatStop } = projectionTiming(sample);
+        const { duration: menuDuration } = projectionTiming(menuPanel);
+        // The compact scene uses the same curve at two faster rates.
+        const closeRate = 2;
+        const titleExit = projectionDuration * .15;
+        const titleEnter = projectionDuration * .45;
+        const layerCaption = by('#type-specimen figcaption').textContent;
+        const projections = new Map();
+        let frame;
+        let reduced = false;
+        let speed = 1;
+        let index = 1;
+        let outgoing = { title: heading.textContent, amount: 1 };
+        let sampleExpanded = true;
+        let arrival;
+        let dialVisible = true;
+
+        // Keep the same playhead when a user changes direction mid-transition.
+        function project(target, show, duration, finish, slow = false, goal = show ? 1 : 0) {
+            let pending = projections.get(target);
+            // A partial run stops at the flat frame. Rebase from the displayed value on interruption.
+            if (pending && (pending.partial || (goal > 0 && goal < 1))) {
+                const current = getComputedStyle(target).getPropertyValue('--dv-reveal');
+                projections.delete(target);
+                pending.animation.cancel();
+                target.style.setProperty('--dv-reveal', current);
+                pending = undefined;
+            }
+            const from = show ? 0 : goal;
+            const to = show ? goal : 1;
+            const runtime = duration * (to - from);
+            const animation = pending?.animation ?? target.animate(
+                [{ '--dv-reveal': from }, { '--dv-reveal': to }],
+                { duration: runtime, fill: 'both', easing: 'linear' }
+            );
+            if (!pending) {
+                const saved = target.style.getPropertyValue('--dv-reveal');
+                animation.currentTime = saved !== '' ? duration * (Number(saved) - from) : (show ? 0 : runtime);
+            }
+            const entry = { animation, show, partial: runtime < duration, slow, complete };
+            projections.set(target, entry);
+            function complete() {
+                if (projections.get(target) !== entry) return;
+                projections.delete(target);
+                target.style.setProperty('--dv-reveal', goal);
+                animation.cancel();
+                finish?.();
+            }
+            if (reduced || !CSS.registerProperty || (show ? animation.currentTime >= runtime : animation.currentTime <= 0)) {
+                complete();
+                return;
+            }
+            animation.playbackRate = (show ? 1 : -closeRate) * (slow ? .25 : speed);
+            animation.play();
+            animation.finished.then(complete, complete);
+        }
+        function setSample(show, cycle = false) {
+            arrival?.disconnect();
+            sampleExpanded = show;
+            by('#toggle-depth').textContent = show ? '收起投影' : '展开投影';
+            by('#phase-name').textContent = show ? '淡入弹出，再拉开层距' : '合层后缩回淡出';
+            project(sample, show, projectionDuration, () => {
+                sample.setAttribute('aria-hidden', String(!show));
+                by('#phase-name').textContent = show ? '已展开' : '已收起';
+                if (cycle && !show) setSample(true, true);
+            }, cycle);
+        }
+        function holdFlat() {
+            arrival?.disconnect();
+            const current = Number(getComputedStyle(sample).getPropertyValue('--dv-reveal'));
+            sampleExpanded = false;
+            by('#toggle-depth').textContent = '展开投影';
+            by('#phase-name').textContent = current < flatStop ? '一起淡入弹出' : '收回层距';
+            project(sample, current < flatStop, projectionDuration, () => {
+                sample.setAttribute('aria-hidden', 'false');
+                by('#phase-name').textContent = '完全显现 · 层距为零';
+            }, false, flatStop);
+        }
+
+        function fillSlider(input) {
+            const fraction = (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+            input.style.setProperty('--dv-fill', (fraction * 100) + '%');
+        }
+        // Every layer derives from the same clock so dragging and playback agree.
+        function paint(time) {
+            const t = Math.round(Math.min(300, Math.max(0, time)));
+            function phase(start, end) {
+                const progress = Math.min(1, Math.max(0, (t - start) / (end - start)));
+                return 1 - (1 - progress) ** 2;
+            }
+            const exit = phase(40, 120);
+            const enter = phase(70, 210);
+            const oldTitle = t < titleExit;
+            const title = oldTitle ? outgoing.amount * (1 - t / titleExit) : Math.min(1, (t - titleExit) / titleEnter);
+            range.value = t;
+            fillSlider(range);
+            range.setAttribute('aria-valuetext', t + ' 毫秒');
+            by('#readout').textContent = by('#clock').textContent = t;
+            by('.arc').setAttribute('stroke-dasharray', t + ' 300');
+            by('.pin').style.transform = 'scale(' + (.55 + phase(0, 80) * .45) + ')';
+            by('.trace').style.transform = 'scaleX(' + phase(40, 180) + ')';
+            oldPlate.style.opacity = .68 * (1 - exit);
+            oldPlate.style.transform = 'translate(-' + 8 * exit + 'px, ' + 6 * exit + 'px) scale(' + (1 - exit * .015) + ')';
+            newPlate.style.opacity = enter;
+            newPlate.style.transform = 'scaleX(' + (.7 + enter * .3) + ')';
+            const text = oldTitle ? outgoing.title : stages[index][1];
+            if (heading.textContent !== text) heading.textContent = text;
+            heading.style.setProperty('--dv-reveal', title);
+            tag.style.opacity = phase(140, 300);
+            description.style.opacity = index === 0 ? 1 : phase(110, 235);
+        }
+        function stop() {
+            cancelAnimationFrame(frame);
+            frame = undefined;
+            player.querySelector('path').setAttribute('d', 'M6 4 20 12 6 20Z');
+            player.querySelector('span').textContent = range.valueAsNumber === 300 ? '重播' : '播放';
+        }
+        function play(t = 0) {
+            stop();
+            if (reduced) {
+                paint(300);
+                return;
+            }
+            const start = performance.now();
+            player.querySelector('span').textContent = '暂停';
+            player.querySelector('path').setAttribute('d', 'M8 5v14M16 5v14');
+            function tick(now) {
+                const position = t + Math.max(0, now - start) * speed;
+                paint(position);
+                if (position >= 300) stop();
+                else frame = requestAnimationFrame(tick);
+            }
+            paint(t);
+            frame = requestAnimationFrame(tick);
+        }
+        function changeMode(next) {
+            outgoing = { title: heading.textContent, amount: Number(heading.style.getPropertyValue('--dv-reveal') || 1) };
+            index = next;
+            modes.forEach((button, i) => button.setAttribute('aria-pressed', String(i === next)));
+            [tag.textContent, , description.textContent] = stages[next];
+            syncLoading();
+            play();
+        }
+        function syncOrbitVisibility() {
+            dial.dataset.dvPaused = String(document.hidden || !dialVisible);
+        }
+        function syncLoading() {
+            dial.dataset.loading = String(loading.checked);
+            by('.loading-text').hidden = !loading.checked;
+            if (index === 2) {
+                description.textContent = loading.checked
+                    ? '进度未知时，只转动内外两段弧。刻度与文字保持静止，取消环形加载可恢复时间读数。'
+                    : stages[2][2];
+            }
+        }
+        function syncMotion() {
+            reduced = preference.matches || reduce.checked;
+            document.body.dataset.dvMotion = reduced ? 'reduced' : 'full';
+            player.disabled = range.disabled = by('#cycle-depth').disabled = reduced;
+            if (reduced) {
+                for (const entry of [...projections.values()]) entry.complete();
+            }
+            for (const radio of menu.querySelectorAll('input')) radio.disabled = reduced;
+            by('#note').textContent = reduced
+                ? (preference.matches ? '系统已开启减弱动效。' : '减弱动效已开启。') + '当前显示转场结束状态。'
+                : note;
+            paint(300);
+            stop();
+        }
+        function syncContrast() {
+            document.body.dataset.dvContrast = contrast.checked ? 'high' : 'normal';
+            renderLayers();
+            paint(range.valueAsNumber);
+        }
+        function syncGlass() {
+            glass.disabled = !supportsGlass || lessTransparency.matches || forced.matches || contrast.checked;
+            glass.checked = glassEnabled && !glass.disabled;
+            document.body.dataset.dvGlass = glass.checked ? 'on' : 'off';
+        }
+        // Keep a single selectable text node, even in the exploded view.
+        function renderLayers() {
+            const locked = contrast.checked || forced.matches;
+            syncGlass();
+            const distance = by('#distance').valueAsNumber;
+            fillSlider(by('#distance'));
+            sample.style.setProperty('--dv-distance', distance);
+            sample.style.setProperty('--dv-near-on', by('#near').checked ? 1 : 0);
+            sample.style.setProperty('--dv-ghost-on', by('#ghost').checked ? 1 : 0);
+            sample.style.setProperty('--dv-plate-on', by('#plate').checked ? 1 : 0);
+            by('#distance-value').textContent = distance.toFixed(1) + '×';
+            by('#type-specimen figcaption').textContent = locked
+                ? '高对比模式下只保留主字。关闭高对比模式可继续比较各层。'
+                : layerCaption;
+            for (const control of document.querySelectorAll('.type-parts input')) control.disabled = locked;
+        }
+        function updateSpeed() {
+            speed = Number(by('input[name="rate"]:checked').value);
+            by('#speed').textContent = speed.toFixed(2) + '×';
+            dial.style.setProperty('--dv-orbit-time', 1.8 / speed + 's');
+            for (const entry of projections.values()) {
+                if (!entry.slow) entry.animation.playbackRate = (entry.show ? 1 : -closeRate) * speed;
+            }
+            if (frame !== undefined) play(range.valueAsNumber);
+        }
+        // Preview a single local face without saving, embedding or uploading the user's file.
+        const fontInput = by('#font-file');
+        const fontNote = by('#font-note');
+        const defaultNote = fontNote.textContent;
+        let previewFace;
+        let fontRequest = 0;
+        function clearFont() {
+            fontRequest++;
+            if (previewFace) document.fonts.delete(previewFace);
+            previewFace = undefined;
+            document.body.style.removeProperty('--dv-display');
+            by('#clear-font').hidden = true;
+            fontNote.textContent = defaultNote;
+        }
+        async function previewFont() {
+            const file = fontInput.files[0];
+            if (!file) return;
+            fontInput.value = '';
+            const id = ++fontRequest;
+            try {
+                const face = await new FontFace('DV Local Preview', await file.arrayBuffer()).load();
+                if (id !== fontRequest) return;
+                if (previewFace) document.fonts.delete(previewFace);
+                document.fonts.add(face);
+                previewFace = face;
+                document.body.style.setProperty('--dv-display', '"DV Local Preview", "DV Chakra Petch", "Microsoft YaHei UI", "PingFang SC", sans-serif');
+                fontNote.textContent = '当前试用 ' + file.name + '。单个静态文件只提供一种真实字重。';
+                by('#clear-font').hidden = false;
+            } catch {
+                if (id === fontRequest) fontNote.textContent = '无法读取字体，保留原显示。请选择 WOFF2、WOFF、TTF 或 OTF。';
+            }
+        }
+        by('#pick-font').addEventListener('click', () => fontInput.click());
+        fontInput.addEventListener('change', previewFont);
+        by('#clear-font').addEventListener('click', clearFont);
+        function reveal(surface) {
+            surface.classList.remove('leaving');
+            if (surface === menu) {
+                menu.open = true;
+                project(menuPanel, true, menuDuration);
+            } else {
+                dialog.showModal();
+                project(dialog, true, projectionDuration);
+            }
+        }
+        // Never tear down the native popup before the flat face has disappeared.
+        function dismiss(surface, restore = false, afterClose) {
+            if (!surface.open || surface.classList.contains('leaving')) return;
+            surface.classList.add('leaving');
+            const isMenu = surface === menu;
+            project(isMenu ? menuPanel : surface, false, isMenu ? menuDuration : projectionDuration, () => {
+                surface.classList.remove('leaving');
+                if (isMenu) {
+                    menu.open = false;
+                    if (restore && !dialog.open && (menu.contains(document.activeElement) || document.activeElement === document.body)) {
+                        by('summary').focus();
+                    }
+                } else {
+                    dialog.close();
+                }
+                afterClose?.();
+            });
+        }
+        modes.forEach((button, i) => button.addEventListener('click', () => changeMode(i)));
+        player.addEventListener('click', () => {
+            if (frame !== undefined) stop();
+            else play(range.valueAsNumber % 300);
+        });
+        range.addEventListener('input', () => {
+            paint(range.valueAsNumber);
+            stop();
+        });
+        loading.addEventListener('change', syncLoading);
+        document.addEventListener('visibilitychange', syncOrbitVisibility);
+        if ('IntersectionObserver' in window) {
+            const dialObserver = new IntersectionObserver(([entry]) => {
+                dialVisible = entry.isIntersecting;
+                syncOrbitVisibility();
+            });
+            dialObserver.observe(dial);
+        }
+        reduce.addEventListener('change', syncMotion);
+        preference.addEventListener('change', syncMotion);
+        contrast.addEventListener('change', syncContrast);
+        glass.addEventListener('change', () => {
+            glassEnabled = glass.checked;
+            syncGlass();
+        });
+        lessTransparency.addEventListener('change', syncGlass);
+        const forced = matchMedia('(forced-colors: active)');
+        forced.addEventListener('change', renderLayers);
+        by('.type-parts').addEventListener('input', renderLayers);
+        by('#toggle-depth').addEventListener('click', () => setSample(!sampleExpanded));
+        by('#flat-depth').addEventListener('click', holdFlat);
+        by('#cycle-depth').addEventListener('click', () => setSample(false, true));
+        menu.addEventListener('change', updateSpeed);
+        by('summary').addEventListener('click', event => {
+            event.preventDefault();
+            if (menu.open && !menu.classList.contains('leaving')) dismiss(menu);
+            else reveal(menu);
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && menu.open && !dialog.open) {
+                event.preventDefault();
+                dismiss(menu, true);
+            }
+        });
+        document.addEventListener('click', event => {
+            if (menu.open && !menu.contains(event.target)) dismiss(menu);
+        });
+        menu.addEventListener('focusout', event => {
+            if (event.relatedTarget && !menu.contains(event.relatedTarget)) dismiss(menu);
+        });
+        by('#open').addEventListener('click', () => reveal(dialog));
+        by('#cancel').addEventListener('click', () => dismiss(dialog));
+        function outsideDialog(event) {
+            if (event.target !== dialog) return false;
+            const rect = dialog.getBoundingClientRect();
+            // The rear plate extends beyond the native dialog box after separation.
+            const rear = new DOMMatrixReadOnly(getComputedStyle(dialog, '::before').transform);
+            return event.clientX < rect.left + rear.e || event.clientX > rect.right ||
+                event.clientY < rect.top || event.clientY > rect.bottom + rear.f;
+        }
+        let backdropDown = false;
+        dialog.addEventListener('pointerdown', event => { backdropDown = outsideDialog(event); });
+        dialog.addEventListener('click', event => {
+            if (backdropDown && outsideDialog(event)) dismiss(dialog);
+            backdropDown = false;
+        });
+        dialog.addEventListener('cancel', event => {
+            event.preventDefault();
+            dismiss(dialog);
+        });
+        by('#reset').addEventListener('click', () => dismiss(dialog, false, () => {
+            glassEnabled = true;
+            contrast.checked = false;
+            loading.checked = false;
+            syncLoading();
+            by('input[name="rate"][value="1"]').checked = true;
+            for (const control of document.querySelectorAll('.type-parts [type="checkbox"]')) control.checked = true;
+            by('#distance').value = 1;
+            clearFont();
+            syncContrast();
+            updateSpeed();
+            if (!sampleExpanded) setSample(true);
+            changeMode(1);
+        }));
+        syncLoading();
+        syncOrbitVisibility();
+        renderLayers();
+        syncMotion();
+        project(by('h1'), true, 320);
+        // In the long handbook the specimen first appears several screens below the lab.
+        if (!reduced && 'IntersectionObserver' in window && sample.getBoundingClientRect().top > innerHeight) {
+            sample.style.setProperty('--dv-reveal', 0);
+            arrival = new IntersectionObserver(([entry]) => {
+                if (entry.isIntersecting && sample.style.getPropertyValue('--dv-reveal') === '0' && !projections.has(sample)) {
+                    setSample(true);
+                }
+            }, { threshold: .25 });
+            arrival.observe(sample);
+        } else {
+            setSample(true);
+        }
+        if (location.hash === '' || location.hash === '#top') play(titleExit);
+    </script>
+</body>
+</html>

@@ -99,7 +99,9 @@ try {
     } else {
         const runtime = await prepare(settings);
         if (args.includes('--install')) {
-            await atomicJson(path.join(settings.home, 'settings.json'), { state: settings.state, ...(settings.agyBin ? { agyBin: settings.agyBin } : {}) });
+            await atomicJson(path.join(settings.home, 'settings.json'), {
+                state: settings.state, agyBin: settings.agyBin, claudePermissionMode: settings.claudePermissionMode
+            });
             // A tiny user-local pointer makes custom drives discoverable to plugins
             // launched by the desktop, without requiring system environment edits.
             await atomicJson(path.join(defaultHome(), 'installation.json'), { home: settings.home });

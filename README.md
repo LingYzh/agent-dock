@@ -1,6 +1,6 @@
 # Agent Dock
 
-Manage Antigravity and Claude Code as local ACP subagents from Codex desktop, with a shared conversation panel.
+Manage Antigravity, Claude Code and DeepSeek Harness as local ACP subagents from Codex desktop, with a shared conversation panel.
 
 **Windows beta · `1.1.0-beta.4` · MIT**
 
@@ -16,8 +16,9 @@ This is a community Git marketplace plugin, not an official OpenAI directory lis
 - At least one configured Agent when you want to send tasks:
     - **Antigravity**: install its native `agy.exe`, verify `agy acp` is available, and sign in through that CLI. Agent Dock checks `AGY_BIN`, `PATH`, `%LOCALAPPDATA%\agy\bin\agy.exe`, then `%USERPROFILE%\.agy\bin\agy.exe`.
     - **Claude Code**: authenticate with your own Claude Code login or standard provider configuration. The pinned `@agentclientprotocol/claude-agent-acp` adapter is installed automatically. CC Switch is optional; Agent Dock neither installs it nor copies anyone's configuration.
+    - **DeepSeek Harness (DSH)** supports an optional, separate Windows x64 installation with its own native providers and plugins. See the setup below.
 
-The panel can start without either Agent being logged in. Environment checks do not prove authentication or model access; those are confirmed by the Agent when creating a session. AGY and Claude Code are independent, so missing AGY does not prevent Claude Code use.
+The panel can open before sign-in. Each provider is independent. Creating a session confirms its available options. A successful request verifies access to the selected model.
 
 ## Install from the Git marketplace
 
@@ -66,12 +67,38 @@ Advanced precedence:
 
 Environment variables must be visible to the desktop process; restart the desktop after changing them. No credentials belong in these settings files. Standard `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CONFIG_DIR` are passed to Claude when present; their values are never printed by the environment check.
 
+## Optional DSH installation
+
+Use the Agent Dock home selected above. In a fresh `<home>\dsh` directory on the target drive, run the following commands in a separate PowerShell session. They install a private Node binary and leave global Node and existing DSH profiles alone.
+
+```powershell
+$env:TEMP = (New-Item -ItemType Directory -Path ./tmp -Force).FullName
+$env:TMP = $env:TEMP
+$env:npm_config_cache = Join-Path $PWD 'npm-cache'
+npm init -y
+npm install --ignore-scripts --save-exact --no-audit --no-fund node-win-x64@24.21.0 @deepseek-ai/dsh@0.2.2-rc.5 @earendil-works/pi-ai@1.10.0
+```
+
+Configure the private DSH ACP profile in `<home>\dsh\data\profiles\acp\cordis.patch.yml`. DSH reads credential references from its own `<home>\dsh\data\.env` or credential store. Use the [profile examples and migration notes](integrations/dsh/README.md) to choose providers, plugins and default model. Agent Dock starts the private CLI with `acp` and supplies an isolated home, cache and temporary directory. It no longer reads `responses.json` or generates provider overlays. Installations using the old file need a native profile before resuming those sessions.
+
+After installing the runtime, restart the idle bridge and reopen the panel. Select **DeepSeek Harness** or use `agent_spawn` with `provider: "dsh"`. The model picker lists the groups advertised by ACP across all configured protocols. For automation, use the full model selector from `agent_get` when providers share a model ID. A bare ID must match exactly one choice. ACP must confirm the model and any requested reasoning level. DSH controls tool permissions.
+
+The optional DSH plugins provide online discovery for selected OpenAI-compatible endpoints and per-request usage reporting. Stock Pi AI can use explicit model lists or bundled catalogs. Cache hit rates use total cached reads divided by total input. Unknown counters stay unknown.
+
 ## Use
 
-- Press **+** in the panel. Choose Agent, then its actual model and reasoning/effort options. Changing Agent closes the unused preparation; cancelling the dialog closes the current preparation. Neither action sends a task.
+- Press **+** in the panel. Each dialog opens with no Agent selected. Opening and cancelling it at this point creates no session. Selecting an Agent starts one preparation and loads its model and reasoning options. Changing Agent closes the previous preparation. Cancelling closes any outstanding preparation. No task is sent during setup.
+- Search in the sidebar filters names. Use the search icon next to the session title to find text anywhere in that session, including earlier tool output and thought text returned by the provider. Select a match to read it in context. On narrow panels, open the session drawer from the top bar.
+- Use the session menu to rename, pin, export or archive. Names and pins persist in local session storage. Unused setup sessions closed by the new panel appear under **准备记录**. Existing archives remain available.
+- Each session keeps its own unsent draft in the open panel. Closing or reloading the panel discards drafts. A successful send clears only its original draft. Copy controls offer manual selection when the host denies clipboard access.
+- **导出 Markdown** writes a new file under `<state>\work\exports` and shows the path. It includes conversation text, returned thoughts, tool output and errors through the start of the export. Tool output can contain private information. Review it before sharing. Raw approval payloads, credentials from configuration, and protocol envelopes are excluded.
 - Root can use `agent_spawn` with `provider`, `model` and `thoughtLevel`, then `agent_send` / `agent_get` / `agent_wait`. Unsupported model or effort values fail explicitly.
-- Omitted AGY model defaults to `gemini-3.8-flash`; this requires that model to be available to your account. Choose another actual catalog entry when needed. Claude's default comes from its own configuration.
-- The bridge surfaces ACP permission requests with the exact offered choices. It does not override the Agent's existing permission policy; an Agent configured to auto-allow may not ask.
+- The picker reads the current ACP model list before showing reasoning levels. Selecting a model refreshes the levels from the provider. When an account default is absent from a nonempty list, select a listed model before continuing. DSH plugins control discovery and defaults. Explicit requests must match the advertised catalog.
+- The bridge surfaces ACP permission requests with the exact offered choices. The provider decides which operations need approval. Agent Dock never chooses a response for you.
+- For Claude Code, select **权限模式** in the new session dialog or pass `permissionMode` to `agent_spawn` or `agent_configure`. The available choices come from the provider. They can include `plan` for planning first, `default` for manual review, `auto` for Claude Code review, `acceptEdits` for automatic file edits and `bypassPermissions` to skip normal tool approvals.
+- **Bypass can modify files and execute commands without asking.** A Git worktree separates checkouts but does not limit access to the rest of the computer. The bridge does not override provider restrictions or automatically answer any remaining requests.
+- To make Bypass the default for new CC sessions on one installation, set `"claudePermissionMode": "bypassPermissions"` in the Agent Dock home directory's `settings.json` and restart the bridge when idle. Set it to `"default"` for manual review or remove the key to inherit Claude Code's own settings. Explicit session choices take precedence. Recovery restores the saved mode. The requested mode must be available and confirmed by ACP before a prompt can run.
+- The usage view separates the most recent turn from the session total. Cache hit rate is the fraction of input tokens read from cache, including uncached input and cache writes in the denominator. The session ratio includes initial requests and weights by input size. One turn can contain several provider requests.
 - The default working directory is `<state>\work\fixture`. It is shared across default sessions and is separate from the current Codex project. Git worktrees are opt-in.
 - Current and archived lists are separate. Closed sessions remain readable. Ordinary recovery notifications disappear after four seconds; significant interrupted/recreated notices remain in history. Diagnostics retain original events.
 - Usage comes from the Agent, not a subscription-billing API. Unknown fields stay unknown. Cache hit rate excludes output. Thought text is displayed only when the Agent actually sends it.
@@ -111,7 +138,11 @@ Uninstalling the plugin does not delete runtime or conversations. Stop using the
 
 ## History, archives and workspace isolation
 
-Opening a conversation shows its latest page. Scroll to the top and select **加载更早的记录** to read another page. The diagnostics view shows how many events are loaded; usage totals still cover the full conversation. Archiving an inactive session saves the local history before attempting provider cleanup.
+Opening a conversation shows its latest page. Scroll up to read history. Within about 1.5 screens of the top the panel requests the previous page, keeping your current message in place. **加载更早的记录** is also available for short pages and retries. While you read, live updates and permission controls continue to sync. Scroll back to the bottom or select **回到最新** to follow the latest output. The diagnostics view shows how many events are loaded. Usage totals still cover the full conversation. Archiving an inactive session saves the local history before attempting provider cleanup.
+
+History reading keeps up to 800 adjacent events in the panel and prefetches in either direction as you approach a page edge. This limit does not delete events. During live following the panel rolls a window larger than 400 events back to the most recent page. The dark panel uses a gray selection with an orange edge, layered type and Lucide icons. OS reduced-motion settings disable transitions.
+
+`agent_list` returns session summaries by default. Use `detailed: true` for full metadata, or `agent_get` for the current approvals and configuration of one agent. For `agent_get` and `agent_wait`, pass `limit` (1–500) and continue from the returned `cursor` while `hasMore` is true. Omitting the limit retains the unbounded event response.
 
 The timeline mounts only rows around the viewport. Large tool output travels as a preview during normal sync; expand it to fetch the original one page at a time. Diagnostics can read individual original events without fetching the entire transcript. Archived sessions show the local save, ACP close result (including timeout or already closed), and process cleanup separately.
 
@@ -119,9 +150,13 @@ To use a worktree, check **使用独立 Git worktree** in the new session dialog
 
 On Windows, process cleanup targets the running ACP tree launched by the bridge. The managed bridge stays available while any MCP host is attached and stops about five seconds after the last connection ends. It saves session records for recovery; interrupted work is not replayed.
 
-Each bridge shares one ACP connection per provider: one Antigravity ACP process and one Claude Code ACP adapter. Claude's SDK still manages its own CLI subprocess for each session. Each session keeps its own model, reasoning level, events, approvals, and cancellation. Archiving the last session for a provider releases its shared process. If that process fails, its affected sessions show a disconnect error and keep their saved histories. To restore dedicated ACP processes for troubleshooting, set `AGENT_DOCK_AGY_ISOLATED=1` or `AGENT_DOCK_CLAUDE_ISOLATED=1` in the desktop environment before starting a fresh bridge.
+Each bridge shares an Antigravity ACP process, a Claude Code ACP adapter and one DSH process per active profile configuration. Claude's SDK still manages its own CLI subprocess for each session. Each session keeps its own model, reasoning level, events, approvals, and cancellation. Archiving the last session for a provider releases its shared process. If that process fails, its affected sessions show a disconnect error and keep their saved histories. To restore dedicated ACP processes for troubleshooting, set `AGENT_DOCK_AGY_ISOLATED=1` or `AGENT_DOCK_CLAUDE_ISOLATED=1` in the desktop environment before starting a fresh bridge.
 
-History paging and the archive fix require the updated bridge. If the old bridge is still running after an upgrade, finish active turns and restart that bridge before reopening the panel. The launcher deliberately reuses a running bridge for the same state directory.
+Streaming text and tool updates are flushed together within a nominal 12 ms or at the batch size threshold. A crash can lose unflushed updates. Control events drain the batch before proceeding. Closed journals use a disposable local index for startup. First access to an uncached session reads its full journal. Extra bridge diagnostics are off by default. Set `AGENT_DOCK_DIAGNOSTICS=1` before starting the bridge to enable size-rotated metadata logs.
+
+History paging, search, session management and export require the updated bridge. If the old bridge is still running after an upgrade, finish active turns and restart that bridge before reopening the panel. The launcher deliberately reuses a running bridge for the same state directory.
+
+Open **显示设置** in the panel header to adjust frosted surfaces, contrast and motion. The panel respects system accessibility preferences. These three display preferences stay in browser storage where available, or in memory for the current view. At widths of 680 px or less, open **会话列表** in the header to switch sessions or browse archives.
 
 ## Development and validation
 
@@ -132,6 +167,8 @@ npm run build --prefix plugin
 node scripts/release.mjs
 node plugin/verify-clean-install.mjs
 ```
+
+Build from the full checkout. The panel and [design handbook](docs/division-ui/README.md) share a stylesheet and four Chakra Petch Latin weights under the [SIL Open Font License](docs/division-ui/fonts/LICENSE). The build embeds them in the panel. Run `node docs/division-ui/build.mjs` to generate the separate interactive handbook.
 
 Commit the built `plugin/panel.html` and `plugin/runtime-files.json` together with source changes. The first-use launcher needs these generated files; it does not compile frontend source on the user's computer. Runtime installation ignores npm lifecycle scripts. Node and pinned dependencies are required; this is not an offline standalone executable.
 

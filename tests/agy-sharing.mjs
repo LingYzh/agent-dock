@@ -24,7 +24,7 @@ await writeFile(path.join(repo, 'tracked.txt'), 'uncommitted source edit');
 await writeFile(path.join(fixture, 'acp'), `
     const { createInterface } = require('node:readline');
     const { appendFileSync } = require('node:fs');
-    const options = [{ id: 'model', category: 'model', type: 'select', currentValue: 'gemini-3.8-flash' }];
+    const options = [{ id: 'model', category: 'model', type: 'select', currentValue: 'account-default' }];
     let serial = 0;
     const sessions = new Map();
     const send = (fields) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...fields }) + '\\n');
@@ -157,6 +157,12 @@ try {
     assert.ok(failed.every((state) => state.recovery.phase === 'failed' && state.events.some((event) => event.method === 'bridge/session_ready')));
     const replacement = await spawnAgent('Replacement');
     assert.equal((await processIds()).length, 3);
+    assert.equal(replacement.configOptions[0].currentValue, 'account-default');
+    await call('agent_spawn', { provider: 'agy', name: 'Expired picker', model: 'unavailable', preparation: true }, false);
+    const probe = (await call('agent_list', {})).agents.find(agent => agent.name === 'Expired picker');
+    assert.equal(probe.status, 'closed');
+    assert.equal(probe.preparation, true);
+    assert.equal((await get(replacement)).status, 'idle');
     await call('agent_close', { id: replacement.id });
     console.log(JSON.stringify({ passed: true, oneProcess: true, earlyUpdates: true, approvalIsolation: true, cancelIsolation: true, archiveIsolation: true, sharedDisconnect: true, newConnection: true, optInWorktrees: true, archiveKeepsDirtyWorktree: true }));
 } finally {

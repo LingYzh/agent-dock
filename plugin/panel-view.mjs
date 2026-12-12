@@ -15,7 +15,7 @@ export function projectEvents(events, state) {
             thought = undefined;
             turnStartLoaded = true;
             turnHasThought = false;
-            items.push({ type: 'user', id: `user-${event.seq ?? items.length}`, text: event.params.text, at: event.at });
+            items.push({ type: 'user', id: `user-${event.seq ?? items.length}`, text: event.params.text, at: event.at, ...(event.textRef && { refs: [event.textRef] }) });
         } else if (update?.sessionUpdate === 'agent_thought_chunk') {
             assistant = undefined;
             if (!thought) {
@@ -23,6 +23,8 @@ export function projectEvents(events, state) {
                 items.push(thought);
             }
             thought.text += update.content?.text || '';
+            thought.lastSeq = event.seq;
+            if (event.textRef) (thought.refs ??= []).push({ ...event.textRef, end: thought.text.length, size: update.content.text.length });
             turnHasThought = true;
         } else if (update?.sessionUpdate === 'agent_message_chunk') {
             if (thought) thought.streaming = false;
@@ -32,6 +34,8 @@ export function projectEvents(events, state) {
                 items.push(assistant);
             }
             assistant.text += update.content?.text || '';
+            assistant.lastSeq = event.seq;
+            if (event.textRef) (assistant.refs ??= []).push({ ...event.textRef, end: assistant.text.length, size: update.content.text.length });
         } else if (['tool_call', 'tool_call_update'].includes(update?.sessionUpdate)) {
             assistant = undefined;
             if (thought) thought.streaming = false;
@@ -43,6 +47,7 @@ export function projectEvents(events, state) {
                 items.push(item);
             }
             Object.assign(item, update);
+            item.lastSeq = event.seq;
         } else if (event.method === 'session/request_permission') {
             items.push({ type: 'notice', id: `notice-${event.seq ?? items.length}`, text: '代理请求操作权限。审批结果会记录在此处。', at: event.at });
         } else if (event.method === 'bridge/permission_resolved') {
@@ -59,7 +64,7 @@ export function projectEvents(events, state) {
             if (thought) thought.streaming = false;
             thought = undefined;
             assistant = undefined;
-            items.push({ type: 'error', id: `error-${event.seq ?? items.length}`, text: event.params.message, at: event.at });
+            items.push({ type: 'error', id: `error-${event.seq ?? items.length}`, text: event.params.message, at: event.at, ...(event.textRef && { refs: [event.textRef] }) });
         } else if (event.method === 'bridge/turn_end') {
             assistant = undefined;
             if (thought) thought.streaming = false;

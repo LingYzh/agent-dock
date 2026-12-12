@@ -9,8 +9,9 @@ const stateFile = path.join(stateRoot, '.local.json');
 const lockFile = path.join(stateRoot, 'work/service-start.lock');
 
 async function runningService() {
+    let local;
     try {
-        const local = JSON.parse(await readFile(stateFile, 'utf8'));
+        local = JSON.parse(await readFile(stateFile, 'utf8'));
         let response = await fetch(local.url + '/health', {
             headers: { Authorization: `Bearer ${local.token}` }, signal: AbortSignal.timeout(1500)
         });
@@ -26,8 +27,19 @@ async function runningService() {
         // A health probe only needs the status; release the response stream instead
         // of leaving a complete registry response unread on every MCP request.
         await response.body?.cancel();
-        return response.ok ? local : null;
-    } catch { return null; }
+        if (response.ok) return local;
+    } catch (error) {
+        if (error.code === 'ENOENT') return null;
+        if (!local) throw error;
+    }
+    // Older versions do not own a pipe. Treat a live PID as busy even if the
+    // health request timed out. Never reissue a tool call after a timeout.
+    if (Number.isInteger(local.pid) && local.pid > 0) {
+        try { process.kill(local.pid, 0); }
+        catch (error) { if (error.code === 'ESRCH') return null; throw error; }
+        throw new Error('Agent Dock bridge is still running but unavailable. Retry shortly.');
+    }
+    return null;
 }
 
 export async function ensureService() {

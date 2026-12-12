@@ -1,15 +1,17 @@
+import { project, setupAppearance } from './panel-motion.mjs';
 import { App } from '@modelcontextprotocol/ext-apps';
 import { projectEvents, groupConsecutiveTools, thoughtOpenState, toolPreview, states, usageSummary, recoveryMessage } from './panel-view.mjs';
 import { renderMarkdown } from './markdown.mjs';
 import { linkTarget } from './link-target.mjs';
 import { tokenComposition, cacheHitRate } from './usage.mjs';
-import { panelSyncArgs, mergePanelState, prependPanelHistory, pollDelay, createPanelCache } from './panel-state.mjs';
-import { createIcons, ArrowUp, Check, ChevronDown, Plus, RefreshCw, Pencil, Terminal, FileSearch, CircleCheck, X } from 'lucide';
-import { createSessionSetup } from './session-setup.mjs';
+import { panelSyncArgs, readPanelUpdate, mergePanelState, prependPanelHistory, appendPanelHistory, pollDelay, createPanelCache } from './panel-state.mjs';
+import { createIcons, ArrowUp, Check, ChevronDown, Plus, RefreshCw, Pencil, Terminal, FileSearch, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow } from 'lucide';
+import { createSessionSetup, permissionChoice } from './session-setup.mjs';
+import { setupPanelActions } from './panel-actions.mjs';
 import { createTimelineWindow } from './timeline-window.mjs';
 
 // Import only used control icons; the header uses the original Agent Dock brand asset.
-createIcons({ icons: { ArrowUp, Check, ChevronDown, Plus, RefreshCw, CircleCheck, X }, attrs: { class: 'ui-icon', width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true', focusable: 'false' } });
+createIcons({ icons: { ArrowUp, Check, ChevronDown, Plus, RefreshCw, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, Pencil, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow }, attrs: { class: 'ui-icon', width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true', focusable: 'false' } });
 
 const embedded = window.parent !== window;
 // A full-height panel scrolls internally. Measuring its intrinsic document height
@@ -39,16 +41,25 @@ let failures = 0;
 let pageActive = true;
 let connectionReady = !app;
 let loadingHistory;
+let selectionLifetime = new AbortController();
 let inlineSize;
 const viewKeys = {};
-const listScroll = { current: 0, archive: 0 };
+const listScroll = { current: 0, archive: 0, prepared: 0 };
 let usageState;
 let messageTimer;
 let recoveryNoticeAfter;
 let timeline;
 let timelineAgent;
+let readingState;
+const jumpLatest = document.querySelector('#jump-latest');
 const disclosures = new Map();
 const detailPages = new Map();
+const drafts = new Map();
+const promptField = document.querySelector('#prompt');
+setupAppearance();
+const panelActions = setupPanelActions({ invoke, performAction, current: () => state, locate, showMessage });
+let hit;
+let targetKey;
 
 function dismissMessage() {
     clearTimeout(messageTimer);
@@ -65,7 +76,7 @@ document.querySelector('#dismiss-message').onclick = dismissMessage;
 
 function element(tag, className, text) {
     const node = document.createElement(tag);
-    if (className) node.className = className;
+    if (className) node.className = className === 'secondary' ? 'secondary dv-button dv-stack' : className;
     if (text !== undefined) node.textContent = text;
     return node;
 }
@@ -117,6 +128,10 @@ function disclosureSummary(text, leadingIcon) {
     return summary;
 }
 function lazyDetails(details, renderBody) {
+    // Restoring a disclosure after virtual scrolling is not a user activation.
+    details.firstElementChild.addEventListener('click', function revealDetails() {
+        details.classList.toggle('revealing', !details.open);
+    });
     function mountBody() {
         if (!details.open || details.dataset.mounted) return;
         details.dataset.mounted = 'true';
@@ -128,7 +143,25 @@ function lazyDetails(details, renderBody) {
     return details;
 }
 function renderTimelineIcons(root) {
-    createIcons({ icons: { ChevronDown, Pencil, Terminal, FileSearch }, root, attrs: { class: 'ui-icon', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false' } });
+    createIcons({ icons: { ChevronDown, Pencil, Terminal, FileSearch, Copy }, root, attrs: { class: 'ui-icon', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false' } });
+}
+async function fullText(id, ref) {
+    const parts = [];
+    let offset = 0;
+    do {
+        const page = await invoke('panel_detail', { id, seq: ref.seq, source: ref.source, offset }, selectionLifetime.signal);
+        parts.push(page.text);
+        offset = page.next;
+    } while (offset !== null);
+    return parts.join('');
+}
+async function messageText(id, item) {
+    let text = item.text;
+    for (const ref of (item.refs || []).toReversed()) {
+        const original = await fullText(id, ref);
+        text = ref.end ? text.slice(0, ref.end - ref.size) + original + text.slice(ref.end) : original;
+    }
+    return text;
 }
 function renderPagedText(id, ref, preview = '') {
     const key = `${id}:${ref.seq}:${ref.source}`;
@@ -146,7 +179,8 @@ function renderPagedText(id, ref, preview = '') {
     const retry = element('button', 'secondary', '重试');
     const status = element('span', 'detail-page-status');
     status.setAttribute('role', 'status');
-    controls.append(previous, status, next, retry);
+    controls.append(previous, status, next, retry, panelActions.copyButton(() => content.textContent, '复制本段'));
+    if (ref.source !== 'event') controls.append(panelActions.copyButton(() => fullText(id, ref), '复制完整原文'));
     wrapper.append(content, controls);
     function draw() {
         const page = entry.page;
@@ -160,7 +194,7 @@ function renderPagedText(id, ref, preview = '') {
         if (!entry.pending) {
             entry.error = '';
             entry.retry = { offset, index };
-            entry.pending = invoke('panel_detail', { id, seq: ref.seq, source: ref.source, offset }).then((page) => {
+            entry.pending = invoke('panel_detail', { id, seq: ref.seq, source: ref.source, offset }, selectionLifetime.signal).then((page) => {
                 entry.page = page;
                 entry.index = index;
                 entry.offsets[index] = offset;
@@ -191,11 +225,14 @@ function renderTool(item, id) {
     return lazyDetails(details, function toolBody() {
         const output = toolPreview(item);
         if (output.ref) return renderPagedText(id, output.ref, output.text);
-        return element('pre', '', output.text || (item.status === 'completed' ? '已完成，未返回文本输出' : item.status === 'failed' ? '工具执行失败，未返回文本输出' : '等待工具输出…'));
+        const body = element('div', 'tool-body');
+        if (output.text) body.append(panelActions.copyButton(() => output.text, '复制工具输出'));
+        body.append(element('pre', '', output.text || (item.status === 'completed' ? '已完成，未返回文本输出' : item.status === 'failed' ? '工具执行失败，未返回文本输出' : '等待工具输出…')));
+        return body;
     });
 }
 async function invoke(name, args = {}, signal) {
-    const panelRead = ['panel_sync', 'panel_detail'].includes(name);
+    const panelRead = ['panel_sync', 'panel_detail', 'panel_search'].includes(name);
     if (app) {
         if (!connectionReady) throw new Error('面板尚未连接');
         const result = await app.callServerTool({ name, arguments: args }, panelRead ? { timeout: 15000, signal } : undefined);
@@ -210,41 +247,88 @@ async function invoke(name, args = {}, signal) {
 }
 function modelLabel(agent) {
     const option = agent?.configOptions?.find((item) => item.id === 'model');
-    return option?.options?.find((item) => item.value === option.currentValue)?.name || option?.currentValue || '模型未返回';
+    const selected = option?.options?.find(item => item.value === option.currentValue);
+    return [selected?.name || option?.currentValue || '模型未返回', selected?.group].filter(Boolean).join(' · ');
+}
+function visibleAgents() {
+    return agents.filter(agent => {
+        if (filter === 'prepared') return agent.status === 'closed' && agent.preparation;
+        if (filter === 'archive') return agent.status === 'closed' && !agent.preparation;
+        return agent.status !== 'closed';
+    }).sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 }
 function renderList() {
     const nav = document.querySelector('#agents');
     const query = document.querySelector('#search').value.trim().toLowerCase();
-    const matches = agents.filter((agent) => agent.name.toLowerCase().includes(query) && (filter === 'archive' ? agent.status === 'closed' : agent.status !== 'closed'));
-    // Preserve focused controls and avoid replacing identical rows every poll.
-    const key = JSON.stringify(matches.map((agent) => [agent.id, agent.name, agent.status, selected === agent.id]));
+    const matches = visibleAgents().filter(agent => agent.name.toLowerCase().includes(query));
+    const key = JSON.stringify([filter, agents.length, ...matches.map(agent => [
+        agent.id, agent.name, agent.status, agent.provider, agent.pinned, drafts.has(agent.id), selected === agent.id
+    ])]);
     if (nav.dataset.key === key) return;
-    const scrollTop = nav.scrollTop;
     nav.dataset.key = key;
-    nav.replaceChildren();
+    const scrollTop = nav.scrollTop;
+    // Retain the buttons themselves: recreating them resets keyboard focus and
+    // replays selection effects every time a session or draft changes.
+    const rows = new Map(Array.from(nav.querySelectorAll('.agent-row'), row => [row.dataset.id, row]));
+    nav.querySelector('.empty-list')?.remove();
+    let position = nav.firstElementChild;
     for (const agent of matches) {
-        const button = element('button', 'agent-row');
-        button.setAttribute('aria-current', String(selected === agent.id));
+        const id = agent.id;
+        let button = rows.get(id);
+        if (!button) {
+            button = element('button', 'agent-row dv-row dv-stack');
+            button.dataset.id = id;
+            const dot = element('span', 'status-dot');
+            dot.setAttribute('aria-hidden', 'true');
+            const copy = element('span', 'agent-copy');
+            copy.append(element('span', 'agent-name'), element('span', 'agent-caption'));
+            button.append(dot, copy);
+            button.onclick = function selectAgent() {
+                panelActions.closeDrawer();
+                if (selected === id) return;
+                selectSession(id);
+                renderList();
+                void refresh();
+            };
+        }
+        rows.delete(id);
+        const status = states[agent.status] || agent.status;
+        button.setAttribute('aria-current', String(selected === id));
         button.setAttribute('aria-label', agent.name);
-        button.title = `${agent.name} · ${states[agent.status] || agent.status}`;
-        const dot = element('span', 'status-dot');
-        dot.dataset.status = agent.status;
-        dot.setAttribute('aria-hidden', 'true');
-        const copy = element('span');
-        copy.append(element('span', 'agent-name', agent.name), element('span', 'sr-only', states[agent.status] || agent.status));
-        button.append(dot, copy);
-        button.onclick = function selectAgent() {
-            if (selected === agent.id) return;
-            selectSession(agent.id);
-            renderList();
-            void refresh();
-        };
-        nav.append(button);
+        button.setAttribute('aria-description', status);
+        button.title = `${agent.name} · ${status}`;
+        button.querySelector('.status-dot').dataset.status = agent.status;
+        button.querySelector('.agent-name').textContent = agent.name;
+        const caption = [agent.pinned && '已置顶', agent.provider === 'dsh' ? 'DSH' : agent.provider === 'claude' ? 'Claude' : 'AGY', status, drafts.has(id) && '草稿'];
+        button.querySelector('.agent-caption').textContent = caption.filter(Boolean).join(' · ');
+        if (position !== button) nav.insertBefore(button, position);
+        position = button.nextElementSibling;
     }
-    if (!matches.length) nav.append(element('p', 'empty-list', agents.length ? '没有匹配的会话' : '尚无子代理'));
+    for (const stale of rows.values()) stale.remove();
+    if (!matches.length) nav.append(element('p', 'empty-list', query ? '没有匹配的会话' : emptyTitle()));
     nav.scrollTop = scrollTop;
 }
+function emptyTitle() {
+    return filter === 'archive' ? '暂无归档会话' : filter === 'prepared' ? '暂无准备记录' : '暂无会话';
+}
+function showWelcome() {
+    const welcome = document.querySelector('#welcome');
+    const title = document.querySelector('#welcome-title');
+    const changed = welcome.hidden || title.textContent !== emptyTitle();
+    welcome.hidden = false;
+    if (changed) title.textContent = emptyTitle();
+    document.querySelector('#welcome-note').textContent = filter === 'archive' ? '归档后可在这里查看完整对话和工具记录。'
+        : filter === 'prepared' ? '已关闭的准备会话会保留在这里。' : '新建子代理，选择模型后即可发送任务。';
+    const other = document.querySelector('#switch-filter');
+    other.hidden = filter === 'current' && !agents.some(agent => agent.status === 'closed' && !agent.preparation);
+    other.querySelector('span').textContent = filter === 'current' ? '查看归档' : '返回会话';
+    if (changed) project(title, true);
+}
 function selectSession(id) {
+    selectionLifetime.abort();
+    selectionLifetime = new AbortController();
+    panelActions.reset();
+    hit = undefined;
     panelCache.remember(state);
     refreshing?.controller.abort();
     loadingHistory?.controller.abort();
@@ -254,11 +338,18 @@ function selectSession(id) {
     generation++;
     selectionSync = true;
     state = panelCache.get(id);
+    const known = agents.find(agent => agent.id === id);
+    if (state && (['running', 'starting', 'configuring', 'blocked', 'cancelling'].includes(known?.status) || known?.cursor !== state.cursor || known?.status !== state.status)) state = undefined;
     recoveryNoticeAfter = undefined;
     dismissMessage();
     clearDetail();
     rendered = '';
-    document.querySelector('#prompt').value = '';
+    promptField.value = drafts.get(id) || '';
+    document.querySelector('#welcome').hidden = true;
+    const header = document.querySelector('.agent-header');
+    header.style.removeProperty('--dv-reveal');
+    header.classList.toggle('syncing', Boolean(id && !state));
+    header.classList.remove('arrive');
     previewing = false;
     updatePreview();
     if (state) renderSelectedAgent();
@@ -268,9 +359,16 @@ function clearDetail() {
     timeline?.dispose();
     timeline = undefined;
     timelineAgent = undefined;
+    readingState = undefined;
+    jumpLatest.hidden = true;
+    document.querySelector('#state-label').textContent = '';
+    document.querySelector('#context-ring').hidden = true;
     disclosures.clear();
     detailPages.clear();
+    if (document.querySelector('#error').dataset.scope === 'session') showError();
+    document.querySelector('#agent-title').title = '';
     document.querySelector('#agent-title').textContent = '正在加载会话…';
+    document.querySelector('#agent-state').removeAttribute('data-status');
     document.querySelector('#agent-meta').textContent = '';
     document.querySelector('#agent-state').hidden = true;
     document.querySelector('#permissions').hidden = true;
@@ -281,7 +379,8 @@ function renderHistoryControl(older) {
     const control = element('div', 'history-control');
     const button = element('button', 'secondary', loadingHistory ? '正在加载…' : older ? '加载更早的记录' : '加载后续记录');
     button.disabled = loadingHistory;
-    button.onclick = loadHistory;
+    button.dataset.direction = older ? 'older' : 'newer';
+    button.onclick = () => loadHistory(!older);
     control.append(button);
     return control;
 }
@@ -295,7 +394,9 @@ function renderConversationRow(item, id) {
         const label = item.unavailable ? `思考 · ${item.tokens} tokens · 上游未返回片段` : item.streaming ? '思考中' : '思考过程';
         details.append(disclosureSummary(label));
         row = lazyDetails(details, function thoughtBody() {
-            return markdownBody('thought-body', item.unavailable ? '代理返回了思考 token 用量，但本轮 ACP 事件中没有思考文本。这里仅展示上游实际返回的内容。' : item.text);
+            const body = markdownBody('thought-body', item.unavailable ? '代理返回了思考 token 用量，但本轮 ACP 事件中没有思考文本。这里仅展示上游实际返回的内容。' : item.text);
+            if (item.text) body.prepend(panelActions.copyButton(() => messageText(id, item), '复制思考内容'));
+            return body;
         });
     } else if (item.type === 'tool') {
         row = renderTool(item, id);
@@ -321,64 +422,154 @@ function renderConversationRow(item, id) {
         row = renderHistoryControl(item.older);
     } else if (item.type === 'empty') {
         row = element('div', 'empty');
-        row.append(element('strong', '', item.closed ? '会话已关闭' : '子代理已就绪'), element('span', '', item.closed ? '此会话没有对话记录。' : '在下方发送任务，执行进度会显示在这里。'));
+        if (item.older) row.append(element('span', '', '本页没有对话内容，向上滚动或点击上方按钮查看更早的记录。'));
+        else row.append(element('strong', '', item.closed ? '会话已关闭' : '子代理已就绪'), element('span', '', item.closed ? '此会话没有对话记录。' : '在下方发送任务，执行进度会显示在这里。'));
     } else {
         const message = element('div', `message ${item.type}`);
         message.append(element('div', 'message-label', item.type === 'user' ? '任务指令' : item.type === 'assistant' ? '子代理' : '执行提示'), ['user', 'assistant'].includes(item.type) ? markdownBody('message-body', item.text) : element('div', 'message-body', item.text));
+        message.firstChild.append(panelActions.copyButton(() => messageText(id, item), '复制消息'));
         row = message;
     }
     const wrapper = element('div');
+    if (item.hit) wrapper.append(element('div', 'matched-text', item.hit));
     wrapper.append(row);
+    for (const ref of item.refs || []) {
+        const original = element('details', 'original');
+        original.append(disclosureSummary('查看完整原文 · ' + ref.length.toLocaleString() + ' 字符'));
+        wrapper.append(lazyDetails(original, () => renderPagedText(id, ref)));
+    }
     renderTimelineIcons(wrapper);
     return wrapper;
 }
-function rememberDisclosures(row) {
+function rememberDisclosures(row, merged) {
+    const first = row.querySelector('details[data-id]');
     for (const node of row.querySelectorAll('details[data-id]')) {
-        disclosures.set(node.dataset.id, { open: node.open, streaming: node.dataset.streaming === 'true' });
+        const saved = { open: node.open, streaming: node.dataset.streaming === 'true' };
+        disclosures.set(node.dataset.id, saved);
+        if (merged && node === first) disclosures.set(merged.id, saved);
     }
 }
+function updateJumpButton() {
+    jumpLatest.hidden = !readingState || currentView !== 'conversation';
+    jumpLatest.textContent = readingState && state.cursor > readingState.readerEnd ? '有更新 · 回到最新' : '回到最新';
+}
+function followConversation(following) {
+    // Keep live metadata and approvals in state. Only the timeline the reader
+    // is inspecting stays put while a new tail or a backlog reset arrives.
+    if (!following) {
+        if (!Number.isInteger(state?.startCursor)) return;
+        const { id, cursor, startCursor, events } = state;
+        readingState = { id, cursor, readerEnd: cursor, startCursor, events, historyWindow: state.historyWindow };
+    } else if (readingState) {
+        loadingHistory?.controller.abort();
+        loadingHistory = undefined;
+        if (readingState.cursor === state.cursor && readingState.startCursor < state.startCursor) {
+            state = { ...state, startCursor: readingState.startCursor, events: readingState.events };
+            rendered = detailKey(state);
+        }
+        readingState = undefined;
+        hit = undefined;
+        delete viewKeys.conversation;
+        renderActiveView();
+    }
+    updateJumpButton();
+}
+function requestOlder() {
+    if ((readingState ?? state)?.startCursor > 0) void loadHistory();
+}
+jumpLatest.onclick = function returnToLatest() {
+    timeline?.jumpToLatest();
+};
 function renderConversation(agent, prepending = false) {
     if (!timeline || timelineAgent !== agent.id) {
         timeline?.dispose();
         timelineAgent = agent.id;
         const id = agent.id;
-        timeline = createTimelineWindow(document.querySelector('#conversation'), (row) => renderConversationRow(row, id), rememberDisclosures);
+        timeline = createTimelineWindow(document.querySelector('#conversation'), (row) => renderConversationRow(row, id), rememberDisclosures, {
+            onOlder: requestOlder,
+            onNewer() {
+                if (!readingState || readingState.cursor >= readingState.readerEnd) return false;
+                void loadHistory(true);
+                return true;
+            },
+            onFollow: followConversation
+        });
     }
     const items = groupConsecutiveTools(projectEvents(agent.events, agent)).map((item, index) => ({ ...item, key: `${item.type}:${item.id ?? index}` }));
-    if (!items.length) items.push({ type: 'empty', key: 'empty', closed: agent.status === 'closed' });
+    if (!items.length) items.push({ type: 'empty', key: 'empty', closed: agent.status === 'closed', older: agent.startCursor > 0 });
     if (agent.startCursor > 0) items.unshift({ type: 'history', key: 'history', older: true });
     else if (agent.startCursor === undefined && agent.hasMore) items.push({ type: 'history', key: 'history', older: false });
+    if (agent.cursor < agent.readerEnd) items.push({ type: 'history', key: 'newer', older: false });
+    if (hit) {
+        const target = items.find(row => row.key === targetKey || row.lastSeq === hit.seq
+            || row.children?.some(tool => tool.lastSeq === hit.seq) || row.id === 'user-' + hit.seq || row.id === 'error-' + hit.seq);
+        if (target) {
+            // Plain messages already display the match. Supply an excerpt for
+            // collapsed tools, thought blocks and truncated originals.
+            if (!target.text?.includes(hit.excerpt) || target.type === 'thought' || target.text.length > 1200) target.hit = hit.excerpt;
+            targetKey = target.key;
+        }
+    }
     timeline.update(items, prepending);
 }
-async function loadHistory() {
-    if (loadingHistory || !state) return;
-    const { id, startCursor } = state;
+async function locate(match, signal) {
+    const { id } = state;
+    const args = { id, recent: true, compact: true, stable: true, revision: listRevision };
+    const [page, next] = await Promise.all([
+        invoke('panel_sync', { ...args, before: match.seq }, signal),
+        !match.tool && match.seq < state.cursor ? invoke('panel_sync', { ...args, from: match.seq }, signal) : undefined
+    ]);
+    if (signal.aborted || id !== selected) return;
+    if (page.agent?.cursor !== match.seq) throw new Error('记录已变更，请重新查找');
+    loadingHistory?.controller.abort();
+    loadingHistory = undefined;
+    document.querySelector('[data-view="conversation"]').click();
+    timeline.pause();
+    hit = match;
+    targetKey = undefined;
+    readingState = { ...page.agent, readerEnd: Math.max(state.cursor, match.seq), historyWindow: true };
+    // Resolve the target before adjacent assistant chunks or tools merge.
+    const rows = groupConsecutiveTools(projectEvents(page.agent.events, { ...page.agent, hasMore: true }));
+    const row = rows.find(item => item.lastSeq === match.seq || item.children?.some(tool => tool.lastSeq === match.seq)
+        || item.id === 'user-' + match.seq || item.id === 'error-' + match.seq);
+    if (row) targetKey = row.type + ':' + row.id;
+    if (next?.agent && row) readingState = appendPanelHistory(readingState, next.agent);
+    delete viewKeys.conversation;
+    renderActiveView();
+    timeline.locate(targetKey);
+}
+async function loadHistory(newer = false) {
+    if (loadingHistory || !state || selectionSync) return;
+    const { id, startCursor, cursor } = readingState ?? state;
+    if (!newer && startCursor === 0) return;
     const version = generation;
     const request = { controller: new AbortController() };
     loadingHistory = request;
-    const button = document.querySelector('.history-control button');
+    const button = document.querySelector(newer ? '[data-direction="newer"]' : '[data-direction="older"]');
     if (button) { button.disabled = true; button.textContent = '正在加载…'; }
     try {
         if (startCursor === undefined) {
             await refresh(true);
             return;
         }
-        const result = await invoke('panel_sync', { id, before: startCursor, recent: true, compact: true, revision: listRevision }, request.controller.signal);
-        if (generation !== version || selected !== id) return;
-        const merged = prependPanelHistory(state, result.agent);
-        if (merged === state) throw new Error('未能加载更早的记录，请刷新后重试');
-        state = merged;
-        rendered = detailKey(state);
+        timeline.pause();
+        const result = await invoke('panel_sync', { id, ...(newer ? { from: cursor } : { before: startCursor }), recent: true, compact: true, stable: true, revision: listRevision }, request.controller.signal);
+        if (generation !== version || selected !== id || request.controller.signal.aborted) return;
+        const merged = newer ? appendPanelHistory(readingState, result.agent) : prependPanelHistory(readingState, result.agent);
+        if (merged === readingState) throw new Error('未能加载相邻记录，请刷新后重试');
+        readingState = merged;
         loadingHistory = undefined;
         if (document.querySelector('#error').dataset.scope === 'history') showError();
-        renderActiveView(true);
+        renderActiveView();
     } catch (error) {
-        if (generation === version && selected === id) showError(error.message, 'history');
+        if (generation === version && selected === id && !request.controller.signal.aborted) showError(error.message, 'history');
     } finally {
         if (generation !== version || selected !== id || (loadingHistory && loadingHistory !== request)) return;
         loadingHistory = undefined;
-        const current = document.querySelector('.history-control button');
-        if (current) { current.disabled = false; current.textContent = state?.startCursor > 0 ? '加载更早的记录' : '加载后续记录'; }
+        for (const current of document.querySelectorAll('.history-control button')) {
+            current.disabled = false;
+            current.textContent = current.dataset.direction === 'older' ? '加载更早的记录' : '加载后续记录';
+        }
     }
 }
 function renderDiagnostics(agent) {
@@ -494,16 +685,19 @@ function renderComposition(segments, label) {
 function updateComposer() {
     document.querySelector('#composer').hidden = state?.status === 'closed' || currentView !== 'conversation';
     document.querySelector('#closed-hint').hidden = state?.status !== 'closed';
+    for (const button of document.querySelectorAll('#manage, #find, #pin, #rename, #export')) button.disabled = !state || selectionSync || actionPending;
     const ready = state && !selectionSync && ['idle', 'completed', 'cancelled'].includes(state.status) && !actionPending;
     document.querySelector('#prompt').disabled = !ready;
     document.querySelector('#send').disabled = !ready || !document.querySelector('#prompt').value.trim();
     document.querySelector('#cancel').hidden = !['running', 'blocked'].includes(state?.status);
     document.querySelector('#cancel').disabled = actionPending || selectionSync;
-    document.querySelector('#create').disabled = actionPending || !connectionReady;
+    document.querySelector('#start').disabled = document.querySelector('#create').disabled = actionPending || !connectionReady;
     document.querySelector('#archive').disabled = !state || !['idle', 'completed', 'cancelled', 'error'].includes(state.status) || actionPending || selectionSync;
     document.querySelector('#archive').hidden = state?.status === 'closed';
     for (const button of document.querySelectorAll('#permissions button')) button.disabled = actionPending || selectionSync;
-    document.querySelector('#composer-hint').textContent = selectionSync && selected ? '正在同步最新状态…' : state?.status === 'blocked' ? '等待上方操作审批' : state?.status === 'running' ? '代理正在执行任务' : state?.status === 'closed' ? '会话已关闭，历史记录仍可查看' : ready ? '支持 Markdown · Ctrl+Enter 发送' : '选择一个可用会话';
+    const hint = document.querySelector('#composer-hint');
+    hint.textContent = selectionSync && selected ? '正在同步最新状态…' : state?.status === 'blocked' ? '等待上方操作审批' : state?.status === 'running' ? '代理正在执行任务' : state?.status === 'closed' ? '会话已关闭，历史记录仍可查看' : ready ? 'Ctrl+Enter 发送' : '选择一个可用会话';
+    hint.title = ready ? '支持 Markdown · Ctrl+Enter 发送' : hint.textContent;
     document.querySelector('#preview-toggle').disabled = !ready;
     for (const button of document.querySelectorAll('[data-usage-command]')) button.disabled = !ready || !state?.availableCommands?.some((item) => item.name === button.dataset.usageCommand);
     resizeComposer();
@@ -563,8 +757,6 @@ function renderUsage(agent) {
     const opened = new Set([...container.querySelectorAll('details[open]')].map((item) => item.dataset.report));
     const summary = usageState;
     const { session, reports } = summary;
-    const strip = document.querySelector('#usage-strip');
-    strip.replaceChildren(element('span', '', Number.isFinite(session.totalTokens) ? `累计 ${session.approximate ? '约 ' : ''}${tokenText(session.totalTokens)} tokens` : '累计用量未返回'), element('span', '', summary.context ? `上下文 ${(summary.context.used / summary.context.size * 100).toFixed(1)}%` : '上下文未返回'));
     const actions = element('div', 'usage-actions');
     for (const [name, label] of [['usage', '刷新用量'], ['context', '刷新上下文']]) {
         const button = element('button', 'secondary', label);
@@ -578,11 +770,12 @@ function renderUsage(agent) {
     const totals = usageSection('会话累计');
     totals.append(element('p', 'usage-note', session.fromReport ? `来自 /usage 报告${session.approximate ? ' · 缩写数字按估算显示' : ''}` : `${session.turns} 轮对话 · tokens`));
     const grid = element('div', 'usage-grid');
-    for (const [label, key] of [['总 tokens', 'totalTokens'], ['输入', 'inputTokens'], ['输出', 'outputTokens'], ['缓存读取', 'cachedReadTokens']]) grid.append(usageCard(label, tokenText(session[key])));
+    for (const [label, key] of [['总 tokens', 'totalTokens'], ['未缓存输入', 'inputTokens'], ['输出', 'outputTokens'], ['缓存读取', 'cachedReadTokens'], ['缓存写入', 'cachedWriteTokens']]) grid.append(usageCard(label, tokenText(session[key])));
+    if (Number.isFinite(session.inputTotalTokens)) grid.append(usageCard('总输入（含缓存）', tokenText(session.inputTotalTokens)));
     const hitRate = cacheHitRate(session);
     grid.append(usageCard('缓存命中率', hitRate === null ? '未返回' : `${hitRate.toFixed(1)}%`));
     totals.append(grid);
-    totals.append(element('p', 'usage-note', '缓存命中率 = 缓存读取 ÷（未缓存输入 + 缓存读取 + 缓存写入）；不含输出。缺失字段或无输入时不估算。'));
+    totals.append(element('p', 'usage-note', '缓存命中率 = 缓存读取 ÷ 总输入。按输入 tokens 加权，包含首轮。读取或总输入未知时不估算。'));
     const composition = tokenComposition(session);
     if (composition.segments.length) totals.append(renderComposition(composition.segments, '已知 token 构成'), element('p', 'usage-note', `已知 token 构成${composition.partial ? ' · 部分类型未返回' : ''}。思考已包含在输出中。`));
     const extra = element('div', 'usage-grid');
@@ -631,7 +824,10 @@ function renderUsage(agent) {
     container.append(context);
     const latest = usageSection('最近一轮对话');
     const list = element('dl');
-    for (const [label, key] of [['输入', 'inputTokens'], ['输出', 'outputTokens'], ['思考', 'thoughtTokens'], ['缓存读取', 'cachedReadTokens'], ['缓存写入', 'cachedWriteTokens'], ['合计', 'totalTokens']]) list.append(element('dt', '', label), element('dd', '', tokenText(summary.turn?.[key])));
+    const latestRate = cacheHitRate(summary.turn || {});
+    if (Number.isFinite(summary.turn?.inputTotalTokens)) list.append(element('dt', '', '总输入（含缓存）'), element('dd', '', tokenText(summary.turn.inputTotalTokens)));
+    list.append(element('dt', '', '本轮缓存命中率'), element('dd', '', latestRate === null ? '未返回' : `${latestRate.toFixed(1)}%`));
+    for (const [label, key] of [['未缓存输入', 'inputTokens'], ['输出', 'outputTokens'], ['思考', 'thoughtTokens'], ['缓存读取', 'cachedReadTokens'], ['缓存写入', 'cachedWriteTokens'], ['合计', 'totalTokens']]) list.append(element('dt', '', label), element('dd', '', tokenText(summary.turn?.[key])));
     latest.append(list);
     container.append(latest);
     const quota = usageSection('账号配额');
@@ -659,24 +855,55 @@ function sendCommand(id, command) {
     });
 }
 function detailKey(agent) {
-    return `${agent.id}:${agent.startCursor}:${agent.cursor}:${agent.status}`;
+    return `${agent.id}:${agent.startCursor}:${agent.cursor}:${agent.status}:${agent.name}:${Boolean(agent.pinned)}`;
 }
 function renderSelectedAgent() {
     const agent = state;
     const key = detailKey(agent);
+    // Cache revalidation resets the data key without replaying the entrance.
+    const header = document.querySelector('.agent-header');
+    if (!header.classList.contains('arrive')) {
+        header.classList.remove('syncing');
+        header.classList.add('arrive');
+        project(header, true);
+    }
     if (rendered !== key) {
         document.querySelector('#agent-title').textContent = agent.name;
+        document.querySelector('#agent-title').title = agent.name;
+        if (agent.status === 'error' && agent.error) showError(agent.error, 'session');
         const effort = agent.configOptions?.find((item) => item.category === 'thought_level' || ['effort', 'thought_level'].includes(item.id));
-        document.querySelector('#agent-meta').textContent = `${agent.provider === 'claude' ? 'Claude Code' : 'Antigravity'} · ${modelLabel(agent)}${effort ? ` · 思考 ${effort.currentValue}` : ''}`;
+        const mode = permissionChoice(agent);
+        const modeLabel = mode?.options.find((option) => option.value === mode.currentValue)?.name || mode?.currentValue;
+        const meta = document.querySelector('#agent-meta');
+        meta.textContent = [agent.provider === 'dsh' ? 'DeepSeek Harness' : agent.provider === 'claude' ? 'Claude Code' : 'Antigravity', modelLabel(agent), effort && `思考 ${effort.currentValue || '默认'}`, modeLabel && `权限 ${modeLabel}`].filter(Boolean).join(' · ');
+        meta.title = meta.textContent;
         const badge = document.querySelector('#agent-state');
         badge.hidden = false;
         badge.textContent = '';
         badge.title = states[agent.status] || agent.status;
         badge.setAttribute('aria-label', badge.title);
         badge.dataset.status = agent.status;
+        document.querySelector('#state-label').textContent = badge.title;
+        document.querySelector('#pin span').textContent = agent.pinned ? '取消置顶' : '置顶';
         usageState = agent.usage ?? usageSummary(agent);
+        const ring = document.querySelector('#context-ring');
+        const measured = Number.isFinite(usageState.context?.used) && Number.isFinite(usageState.context?.size) && usageState.context.size > 0;
+        ring.hidden = !measured;
+        if (measured) {
+            const percent = usageState.context.used / usageState.context.size * 100;
+            ring.style.setProperty('--occupied', Math.min(100, percent) + '%');
+            ring.textContent = Math.round(percent) + '%';
+            ring.title = '上下文占用 ' + percent.toFixed(1) + '% · ' + tokenText(usageState.context.used) + ' / ' + tokenText(usageState.context.size);
+            ring.setAttribute('aria-label', ring.title);
+        }
         const session = usageState.session;
-        document.querySelector('#usage-strip').replaceChildren(element('span', '', Number.isFinite(session.totalTokens) ? `累计 ${session.approximate ? '约 ' : ''}${tokenText(session.totalTokens)} tokens` : '累计用量未返回'), element('span', '', usageState.context ? `上下文 ${(usageState.context.used / usageState.context.size * 100).toFixed(1)}%` : '上下文未返回'));
+        const strip = document.querySelector('#usage-strip');
+        const totals = Number.isFinite(session.totalTokens) ? `累计 ${session.approximate ? '约 ' : ''}${tokenText(session.totalTokens)} tokens` : '累计用量未返回';
+        const context = measured ? `上下文 ${(usageState.context.used / usageState.context.size * 100).toFixed(1)}%` : '上下文未返回';
+        if (strip.dataset.usage !== totals + context || !strip.childElementCount) {
+            strip.dataset.usage = totals + context;
+            strip.replaceChildren(element('span', '', totals), element('span', '', context));
+        }
         // Hidden tabs retain no heavy transcript/JSON DOM from another session.
         for (const view of ['conversation', 'usage', 'diagnostics']) {
             if (!viewKeys[view]?.startsWith(`${agent.id}:`)) {
@@ -687,8 +914,8 @@ function renderSelectedAgent() {
         renderPermissions(agent);
         rendered = key;
     }
-    renderActiveView();
     updateComposer();
+    renderActiveView();
 }
 async function refresh(loadLegacyHistory = false) {
     clearTimeout(pollTimer);
@@ -698,11 +925,12 @@ async function refresh(loadLegacyHistory = false) {
     const request = { version, controller: new AbortController() };
     refreshing = request;
     try {
-        const result = await invoke('panel_sync', panelSyncArgs(state, selected, listRevision, loadLegacyHistory === true, selectionSync), request.controller.signal);
+        const args = panelSyncArgs(state, selected, listRevision, loadLegacyHistory === true, selectionSync);
+        const result = await readPanelUpdate(params => invoke('panel_sync', { ...params, stable: true }, request.controller.signal), args);
         if (generation !== version || request.controller.signal.aborted) return;
         if (result.agents) agents = result.agents;
         listRevision = result.revision;
-        const visible = agents.filter((agent) => filter === 'archive' ? agent.status === 'closed' : agent.status !== 'closed');
+        const visible = visibleAgents();
         if (!visible.some((agent) => agent.id === selected)) {
             const next = visible[0]?.id;
             if (next !== selected) {
@@ -711,6 +939,12 @@ async function refresh(loadLegacyHistory = false) {
             }
         }
         document.querySelector('#count').textContent = visible.length;
+        if (result.agents) {
+            const running = agents.filter(item => item.status === 'running').length;
+            const blocked = agents.filter(item => item.status === 'blocked').length;
+            document.querySelector('#session-summary').textContent = `${running} 运行中　${blocked} 待审批`;
+        }
+        document.querySelector('#connection').dataset.state = 'ready';
         document.querySelector('#connection').textContent = '已连接';
         renderList();
         if (generation !== version) return;
@@ -729,6 +963,8 @@ async function refresh(loadLegacyHistory = false) {
                 recoveryNoticeAfter = Math.max(recoveryNoticeAfter, agent.cursor);
             }
             state = agent;
+            const listed = agents.find(item => item.id === id);
+            if (listed) listed.cursor = agent.sourceCursor ?? agent.cursor;
             // Revalidate metadata and permissions even when the tail cursor is
             // unchanged; cached windows intentionally contain no approval data.
             if (selectionSync) rendered = '';
@@ -737,8 +973,9 @@ async function refresh(loadLegacyHistory = false) {
         } else {
             state = undefined;
             rendered = '';
-            document.querySelector('#agent-title').textContent = filter === 'archive' ? '暂无归档会话' : '暂无会话';
-            document.querySelector('#agent-meta').textContent = '点击 + 创建子代理';
+            showWelcome();
+            document.querySelector('#agent-title').textContent = emptyTitle();
+            document.querySelector('#agent-meta').textContent = '在会话列表中新建子代理';
             document.querySelector('#agent-state').hidden = true;
             for (const id of ['conversation', 'usage', 'usage-strip', 'diagnostics', 'permissions']) document.getElementById(id).replaceChildren();
             for (const view of Object.keys(viewKeys)) delete viewKeys[view];
@@ -751,6 +988,7 @@ async function refresh(loadLegacyHistory = false) {
     } catch (error) {
         if (generation !== version || request.controller.signal.aborted) return;
         failures++;
+        document.querySelector('#connection').dataset.state = 'offline';
         document.querySelector('#connection').textContent = '连接中断';
         showError(error.message, 'connection');
     } finally {
@@ -761,16 +999,23 @@ async function refresh(loadLegacyHistory = false) {
         else scheduleRefresh();
     }
 }
-function renderActiveView(prepending = false) {
-    if (!state || viewKeys[currentView] === rendered) return;
-    if (currentView === 'conversation') renderConversation(state, prepending);
+function renderActiveView() {
+    updateJumpButton();
+    if (!state) return;
+    const conversation = readingState
+        ? { ...readingState, status: state.status, hasMore: readingState.cursor < state.cursor }
+        : state;
+    const key = currentView === 'conversation' ? `${detailKey(conversation)}:${conversation.hasMore}`
+        : currentView === 'diagnostics' ? `${rendered}:${conversation.startCursor}` : rendered;
+    if (viewKeys[currentView] === key) return;
+    if (currentView === 'conversation') renderConversation(conversation, Boolean(readingState));
     else if (currentView === 'usage') renderUsage(state);
-    else renderDiagnostics(state);
-    viewKeys[currentView] = rendered;
+    else renderDiagnostics(readingState ? { ...state, events: readingState.events } : state);
+    viewKeys[currentView] = key;
 }
 function scheduleRefresh() {
     clearTimeout(pollTimer);
-    const delay = pollDelay({ hidden: document.hidden || !pageActive, catchingUp: state?.startCursor !== undefined && state.hasMore, active: agents.some((agent) => ['starting', 'configuring', 'running', 'blocked', 'cancelling'].includes(agent.status)), failures });
+    const delay = pollDelay({ hidden: document.hidden || !pageActive, active: filter === 'current' && agents.some((agent) => ['starting', 'configuring', 'running', 'blocked', 'cancelling'].includes(agent.status)), failures });
     if (delay !== null) pollTimer = setTimeout(refresh, delay);
 }
 document.addEventListener('visibilitychange', function visibilityChanged() {
@@ -793,9 +1038,18 @@ async function performAction(action) {
         if (failure) showError(failure);
     }
 }
-document.querySelector('#refresh').onclick = refresh;
+document.querySelector('#refresh').onclick = async function manualRefresh() {
+    this.classList.add('updating');
+    try { await refresh(); }
+    finally { this.classList.remove('updating'); }
+};
 document.querySelector('#search').oninput = renderList;
-document.querySelector('#prompt').oninput = updateComposer;
+promptField.oninput = function saveDraft() {
+    if (promptField.value) drafts.set(selected, promptField.value);
+    else drafts.delete(selected);
+    renderList();
+    updateComposer();
+};
 document.querySelector('#preview-toggle').onclick = function togglePreview() {
     previewing = !previewing;
     updatePreview();
@@ -814,7 +1068,7 @@ for (const button of document.querySelectorAll('[data-filter]')) button.onclick 
     listScroll[filter] = nav.scrollTop;
     dismissMessage();
     filter = button.dataset.filter;
-    selectSession(agents.find((agent) => filter === 'archive' ? agent.status === 'closed' : agent.status !== 'closed')?.id);
+    selectSession(visibleAgents()[0]?.id);
     for (const item of document.querySelectorAll('[data-filter]')) item.setAttribute('aria-pressed', String(item === button));
     renderList();
     nav.scrollTop = listScroll[filter];
@@ -822,6 +1076,7 @@ for (const button of document.querySelectorAll('[data-filter]')) button.onclick 
     void refresh();
 };
 for (const button of document.querySelectorAll('[data-view]')) button.onclick = function changeView() {
+    const changed = currentView !== button.dataset.view;
     currentView = button.dataset.view;
     for (const item of document.querySelectorAll('[data-view]')) item.setAttribute('aria-pressed', String(item === button));
     document.querySelector('#conversation').hidden = button.dataset.view !== 'conversation';
@@ -829,9 +1084,18 @@ for (const button of document.querySelectorAll('[data-view]')) button.onclick = 
     document.querySelector('#usage').hidden = button.dataset.view !== 'usage';
     renderActiveView();
     updateComposer();
+    if (changed && document.body.dataset.dvMotion !== 'reduced') {
+        // Animate just the viewport. Its scroll position and measured rows stay intact.
+        document.getElementById(currentView).animate([{ opacity: .45 }, { opacity: 1 }], { duration: 160 });
+    }
+};
+document.querySelector('#start').onclick = () => document.querySelector('#create').click();
+document.querySelector('#switch-filter').onclick = function switchWelcomeFilter() {
+    document.querySelector(filter === 'current' ? '[data-filter="archive"]' : '[data-filter="current"]').click();
 };
 const sessionSetup = createSessionSetup(invoke);
 document.querySelector('#create').onclick = function createAgent() {
+    panelActions.closeDrawer();
     return performAction(async function spawn() {
         const agent = await sessionSetup.open(`子代理 ${agents.length + 1}`);
         if (!agent) return;
@@ -850,18 +1114,21 @@ document.querySelector('#archive').onclick = function archiveAgent() {
 };
 document.querySelector('#composer').onsubmit = function sendPrompt(event) {
     event.preventDefault();
-    const prompt = document.querySelector('#prompt').value.trim();
+    const prompt = promptField.value.trim();
     if (!prompt || document.querySelector('#send').disabled) return;
+    const id = selected;
+    const draft = promptField.value;
     return performAction(async function send() {
-        await invoke('agent_send', { id: selected, prompt });
-        document.querySelector('#prompt').value = '';
+        await invoke('agent_send', { id, prompt });
+        if (drafts.get(id) === draft) drafts.delete(id);
+        if (id !== selected || promptField.value !== draft) return;
+        promptField.value = '';
         previewing = false;
         updatePreview();
     });
 };
 if (app) {
     function updateHostContext(context) {
-        if (context.theme) document.documentElement.dataset.theme = context.theme;
         // Inline embeds need an initial height; full panels get it from the host.
         if (context.displayMode === 'inline') {
             const dimensions = context.containerDimensions;

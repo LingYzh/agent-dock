@@ -14,7 +14,7 @@ function readSettings(file) {
     }
 }
 
-// This file contains paths only. Never persist or report provider credentials.
+// Local paths and the user's Claude session preference only. Never copy provider credentials.
 export function installationSettings(env = process.env, overrides = {}) {
     const standard = defaultHome(env);
     const locator = overrides.home || env.AGENT_DOCK_HOME ? {} : readSettings(path.join(standard, 'installation.json'));
@@ -24,6 +24,7 @@ export function installationSettings(env = process.env, overrides = {}) {
         home,
         state: path.resolve(overrides.state || env.AGENT_DOCK_STATE_DIR || settings.state || path.join(home, 'state')),
         agyBin: overrides.agyBin || env.AGY_BIN || settings.agyBin,
+        claudePermissionMode: settings.claudePermissionMode,
         npmCache: path.join(home, 'npm-cache')
     };
 }

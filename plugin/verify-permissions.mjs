@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { AcpClient } from './acp.mjs';
-import { configureSession } from './session-config.mjs';
-import { tokenComposition } from './usage.mjs';
+import { configureSession, sessionDefaults, needsModelSelection } from './session-config.mjs';
+import { permissionChoice } from './session-setup.mjs';
+import { cacheHitRate, tokenComposition, usageSummary } from './usage.mjs';
 
 const fake = `
 import { createInterface } from 'node:readline';
@@ -75,6 +76,71 @@ await configureSession(config, { model: 'flash', thoughtLevel: 'low' });
 assert.deepEqual(calls.map((item) => [item.configId, item.value]), [['model', 'flash'], ['effort', 'low']]);
 await assert.rejects(configureSession(config, { thoughtLevel: 'invented' }), /Unsupported thoughtLevel/);
 assert.equal(calls.length, 2);
+const selectionCalls = [];
+const catalog = { id: 'model', type: 'select', category: 'model', options: [{ options: [{ value: 'current' }] }] };
+const picker = {
+    provider: 'agy', preparation: true, status: 'starting', sessionId: 'picker',
+    configOptions: [{ ...catalog, currentValue: 'retired' }],
+    client: {
+        async request(method, args) {
+            selectionCalls.push([args.configId, args.value]);
+            return { configOptions: [
+                { ...catalog, currentValue: 'current' },
+                { id: 'effort', type: 'select', category: 'thought_level', currentValue: 'medium', options: [{ value: 'medium' }] }
+            ] };
+        }
+    }
+};
+assert.equal(sessionDefaults({ defaultModel: 'retired' }, {}).model, undefined);
+await configureSession(picker, {});
+assert.equal(needsModelSelection(picker), true);
+await assert.rejects(configureSession(picker, { model: 'retired', thoughtLevel: 'medium' }), /Unsupported model/);
+assert.deepEqual(selectionCalls, []);
+await configureSession(picker, { model: 'current', thoughtLevel: 'medium' });
+assert.equal(needsModelSelection(picker), false);
+assert.deepEqual(selectionCalls, [['model', 'current'], ['effort', 'medium']]);
+picker.configOptions = [{ ...catalog, currentValue: 'current' }];
+await configureSession(picker, {});
+assert.equal(selectionCalls.length, 3);
+assert.equal(picker.configOptions[1].currentValue, 'medium');
+const local = { defaultPermissionMode: 'bypassPermissions' };
+assert.equal(sessionDefaults({}, {}).permissionMode, undefined);
+assert.equal(sessionDefaults(local, {}).permissionMode, 'bypassPermissions');
+assert.equal(sessionDefaults(local, { permissionMode: 'plan' }).permissionMode, 'plan');
+assert.equal(sessionDefaults(local, { permissionMode: 'default' }).permissionMode, 'default');
+const modes = {
+    id: 'mode', category: 'mode', type: 'select', currentValue: 'plan',
+    options: ['plan', 'default', 'auto', 'acceptEdits', 'bypassPermissions', 'unrecognized'].map((value) => ({ value }))
+};
+const cc = {
+    provider: 'claude', sessionId: 'mode-check', configOptions: [modes],
+    client: { async request(method, params) {
+        assert.equal(method, 'session/set_config_option');
+        assert.equal(params.configId, 'mode');
+        return { configOptions: [{ ...modes, currentValue: params.value }] };
+    } }
+};
+await configureSession(cc, sessionDefaults(local, {}));
+assert.equal(permissionChoice(cc).currentValue, 'bypassPermissions');
+assert.deepEqual(permissionChoice(cc).options.map((option) => option.value), ['plan', 'default', 'auto', 'acceptEdits', 'bypassPermissions']);
+for (const permissionMode of ['default', 'auto', 'acceptEdits', 'bypassPermissions']) {
+    await configureSession(cc, sessionDefaults(local, { permissionMode }));
+    assert.equal(permissionChoice(cc).currentValue, permissionMode);
+}
+await assert.rejects(configureSession(cc, { permissionMode: 'unrecognized' }), /not allowed/);
+await assert.rejects(configureSession({ ...cc, provider: 'agy' }, { permissionMode: 'bypassPermissions' }), /not allowed/);
+await assert.rejects(configureSession({ ...cc, configOptions: [{ ...modes, options: [{ value: 'default' }] }] }, sessionDefaults(local, {})), /Unsupported permissionMode/);
+await assert.rejects(configureSession({ ...cc, client: { async request() { return { configOptions: [modes] }; } } }, sessionDefaults(local, {})), /did not confirm/);
+await assert.rejects(configureSession({ ...cc, provider: 'agy' }, { permissionMode: 'auto' }), /not allowed/);
+await assert.rejects(configureSession({ ...cc, configOptions: [{ ...modes, options: [] }] }, { permissionMode: 'auto' }), /Unsupported permissionMode/);
+await assert.rejects(configureSession({ ...cc, client: { async request() { return { configOptions: [modes] }; } } }, { permissionMode: 'auto' }), /did not confirm/);
+const summary = usageSummary({ events: [
+    { inputTokens: 10, cachedReadTokens: 0, cachedWriteTokens: 90 },
+    { inputTokens: 2, cachedReadTokens: 36, cachedWriteTokens: 2 }
+].map((usage) => ({ method: 'bridge/turn_end', params: { usage } })) });
+assert.equal(cacheHitRate(summary.turn), 90);
+assert.equal(cacheHitRate(summary.session), 36 / 140 * 100);
+assert.equal(cacheHitRate({ inputTokens: 10, cachedReadTokens: 4 }), null);
 const composition = tokenComposition({ inputTokens: 100, outputTokens: 20, thoughtTokens: 10, cachedReadTokens: 80, cachedWriteTokens: 0 });
 assert.equal(composition.total, 200);
 assert.equal(composition.segments.reduce((sum, item) => sum + item.percent, 0), 100);

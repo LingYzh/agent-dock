@@ -1,0 +1,568 @@
+/* Latin subset from @fontsource/chakra-petch 5.3.1. See fonts/LICENSE (OFL-1.1). */
+@font-face {
+    font-family: "DV Chakra Petch";
+    src: url("./fonts/chakra-petch-latin-300-normal.woff2") format("woff2");
+    font-weight: 300;
+    font-display: swap;
+}
+@font-face {
+    font-family: "DV Chakra Petch";
+    src: url("./fonts/chakra-petch-latin-400-normal.woff2") format("woff2");
+    font-weight: 400;
+    font-display: swap;
+}
+@font-face {
+    font-family: "DV Chakra Petch";
+    src: url("./fonts/chakra-petch-latin-500-normal.woff2") format("woff2");
+    font-weight: 500;
+    font-display: swap;
+}
+@font-face {
+    font-family: "DV Chakra Petch";
+    src: url("./fonts/chakra-petch-latin-700-normal.woff2") format("woff2");
+    font-weight: 700;
+    font-display: swap;
+}
+
+/* Inherit one reversible clock from the surface to its title and backing. */
+@property --dv-reveal {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 1;
+}
+/* Use the same numeric precision as the animated value at the flat frame. */
+@property --dv-flat-stop {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: .25;
+}
+/* Animate local lift separately so a parent popup can fold all controls in sync. */
+@property --dv-lift {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: .5;
+}
+@property --dv-front {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+/* Apply this class to the theme container and to detached popup roots. */
+.dv-ui {
+    color-scheme: dark;
+    --dv-bg: #111619;
+    --dv-panel: #182127;
+    --dv-plate: #263239;
+    --dv-selected: #334148;
+    --dv-hover: #37454d;
+    --dv-text: #f1f3ef;
+    --dv-muted: #b0c0c7;
+    --dv-line: #d7ebf729;
+    --dv-boundary: #95a9b2;
+    --dv-accent: #ff8a27;
+    --dv-focus: #ffd4a6;
+    --dv-ok: #83d7ae;
+    --dv-error: #ff9e91;
+    --dv-info: #97d1ee;
+    --dv-step: 4px;
+    --dv-radius: 2px;
+    --dv-type: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    --dv-display: "Borda", "DV Chakra Petch", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    --dv-mono: "Cascadia Mono", Consolas, monospace;
+    --dv-press: 80ms;
+    --dv-change: 140ms;
+    --dv-open: 220ms;
+    --dv-scene: 300ms;
+    --dv-ease: cubic-bezier(.2, 0, .2, 1);
+    --dv-enter: cubic-bezier(.16, 1, .3, 1);
+    --dv-exit: cubic-bezier(.4, 0, 1, 1);
+    --dv-depth-enabled: 1;
+    --dv-frost: none;
+    --dv-popup-frost: none;
+    --dv-veil-frost: none;
+    --dv-veil: rgb(0 0 0 / 55%);
+    --dv-rear-line: var(--dv-line);
+    --dv-glint: none;
+    --dv-rear: var(--dv-bg);
+    --dv-sheet: var(--dv-plate);
+    --dv-title: var(--dv-bg);
+    --dv-cta: var(--dv-accent);
+    --dv-cta-hover: var(--dv-focus);
+    color: var(--dv-text);
+    background-color: var(--dv-bg);
+    font-family: var(--dv-type);
+    line-height: 1.6;
+    accent-color: var(--dv-accent);
+}
+/* Only the shared sheet samples the backdrop. Its rows use tinted layers,
+   avoiding one live blur per entry in a scrolling list. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    @media screen and (not (prefers-reduced-transparency: reduce)) and (not (forced-colors: active)) {
+        .dv-ui:not([data-dv-contrast="high"], [data-dv-glass="off"]) {
+            --dv-frost: blur(14px) saturate(125%);
+            --dv-popup-frost: blur(14px) saturate(165%);
+            --dv-veil-frost: blur(2px);
+            --dv-veil: rgb(3 9 13 / 36%);
+            --dv-rear-line: rgb(173 210 228 / 42%);
+            --dv-glint: linear-gradient(122deg, rgb(216 243 255 / 7%), transparent 48%, rgb(180 213 230 / 3%));
+            --dv-panel: rgb(19 30 37 / 59%);
+            --dv-plate: rgb(46 65 76 / 48%);
+            --dv-sheet: rgb(25 39 48 / 46%);
+            --dv-title: rgb(6 13 18 / 42%);
+            --dv-rear: rgb(5 12 17 / 23%);
+            --dv-selected: rgb(79 99 110 / 61%);
+            --dv-hover: rgb(88 112 124 / 59%);
+            --dv-cta: rgb(255 147 52 / 86%);
+            --dv-cta-hover: rgb(255 218 173 / 88%);
+            --dv-muted: #c3d1d8;
+        }
+    }
+}
+.dv-ui :is(.dv-surface, .dv-glass, .dv-raised), .dv-ui .dv-backed::before {
+    -webkit-backdrop-filter: var(--dv-frost);
+    backdrop-filter: var(--dv-frost);
+}
+.dv-ui[data-dv-contrast="high"] {
+    --dv-bg: #000;
+    --dv-panel: #101010;
+    --dv-plate: #171717;
+    --dv-selected: #252525;
+    --dv-hover: #333;
+    --dv-text: #fff;
+    --dv-muted: #eee;
+    --dv-line: #95a9b2;
+    --dv-boundary: #fff;
+    --dv-depth-enabled: 0;
+}
+.dv-ui :is(.dv-surface, .dv-glass) {
+    color: var(--dv-text);
+    background-color: var(--dv-panel);
+    background-image: var(--dv-glint);
+}
+.dv-ui .dv-surface {
+    border: 1px solid var(--dv-line);
+    border-radius: var(--dv-radius);
+}
+/* Finish the whole object's entrance before separating any of its layers. */
+.dv-ui :is(.dv-project, .dv-depth, .dv-raised, .dv-stack) {
+    --dv-face: clamp(0, calc(var(--dv-reveal, 1) / var(--dv-flat-stop, .25)), 1);
+    --dv-separation: clamp(0, calc((var(--dv-reveal, 1) - var(--dv-flat-stop, .25)) / (1 - var(--dv-flat-stop, .25))), 1);
+    --dv-spread: calc(var(--dv-depth-enabled) * var(--dv-separation) * var(--dv-distance, 1));
+    --dv-gap: calc(1px * var(--dv-spread));
+}
+.dv-ui .dv-project {
+    opacity: var(--dv-face);
+}
+.dv-ui .dv-raised {
+    background: var(--dv-plate);
+    box-shadow: calc(-5 * var(--dv-gap)) calc(5 * var(--dv-gap)) 0 rgb(0 0 0 / 27%),
+        0 calc(12 * var(--dv-gap)) calc(32 * var(--dv-gap)) rgb(0 0 0 / 36%);
+}
+.dv-ui .dv-depth {
+    --dv-ink: clamp(0, var(--dv-spread), 1);
+    font-family: var(--dv-display);
+    color: var(--dv-text);
+    text-shadow: var(--dv-gap) calc(2 * var(--dv-gap)) calc(1px * var(--dv-ink)) rgb(0 0 0 / calc(.33 * var(--dv-ink) * var(--dv-near-on, 1))),
+        calc(-3 * var(--dv-gap)) calc(4 * var(--dv-gap)) 0 rgb(217 244 255 / calc(.11 * var(--dv-ink) * var(--dv-ghost-on, 1)));
+}
+.dv-ui :is(.dv-backed, .dv-stack.dv-project) {
+    /* Independent durations in milliseconds. Changing the pop must not rush the spread. */
+    --dv-pop-ms: 100;
+    --dv-spread-ms: 240;
+    --dv-flat-stop: calc(var(--dv-pop-ms) / (var(--dv-pop-ms) + var(--dv-spread-ms)));
+}
+.dv-ui .dv-backed {
+    /* Center the union of the glyphs and enabled shadows. Cancel this translation
+       on the backing so its center stays fixed throughout the reveal. */
+    --dv-center-x: calc((3 * var(--dv-ghost-on, 1) - var(--dv-near-on, 1)) * var(--dv-gap) / 2);
+    --dv-center-y: calc(-1 * max(2 * var(--dv-ghost-on, 1), var(--dv-near-on, 1)) * var(--dv-gap));
+    translate: var(--dv-center-x) var(--dv-center-y);
+    --dv-room: calc(3px * var(--dv-distance, 1));
+    position: relative;
+    isolation: isolate;
+    display: block;
+    box-sizing: border-box;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    padding-block: calc(var(--dv-room) + 13px) calc(var(--dv-room) + 11px);
+    padding-inline: calc(var(--dv-room) + 14px);
+    overflow-wrap: anywhere;
+}
+.dv-ui :is(.dv-backed, .dv-stack).dv-project {
+    --dv-pop: calc((1 - var(--dv-face)) * (1 - var(--dv-face)));
+    transform-origin: center;
+    transform: translateY(calc(12px * var(--dv-pop))) scale(calc(1 - .12 * var(--dv-pop)));
+    opacity: calc(var(--dv-face) * var(--dv-face) * (3 - 2 * var(--dv-face)));
+}
+.dv-ui .dv-backed::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    pointer-events: none;
+    background: var(--dv-title);
+    border-top: 2px solid var(--dv-accent);
+    /* Opacity belongs to the parent. This layer is present even at zero depth. */
+    opacity: var(--dv-plate-on, 1);
+    transform: translate(calc(-1 * var(--dv-center-x)), calc(-1 * var(--dv-center-y)));
+}
+/* Keep content and input targets in the foreground. Only the two empty plates
+   move. The native dialog must retain its top-layer positioning. */
+.dv-ui .dv-stack {
+    --dv-offset-x: calc(-5 * var(--dv-gap));
+    --dv-offset-y: calc(6 * var(--dv-gap));
+    isolation: isolate;
+    border: 0;
+    background: transparent;
+}
+.dv-ui .dv-stack::before, .dv-ui .dv-stack::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    border: 1px solid var(--dv-line);
+}
+.dv-ui .dv-stack::before {
+    z-index: -2;
+    background: var(--dv-rear);
+    border-color: var(--dv-rear-line);
+    transform: translate(calc(2 * var(--dv-offset-x)), calc(2 * var(--dv-offset-y)));
+}
+.dv-ui .dv-stack::after {
+    z-index: -1;
+    background-color: var(--dv-sheet);
+    background-image: var(--dv-glint);
+    border-block-start: 2px solid var(--dv-accent);
+    transform: translate(var(--dv-offset-x), var(--dv-offset-y));
+}
+/* Sample the scene behind the rear outline. Blurring on the front sheet
+   would also erase the two edges visible through it. */
+.dv-ui .dv-stack.dv-project::before {
+    /* Extend the blur under the exposed top and right strips of the front
+       sheet. A transparent border keeps the inset outline on the rear plate. */
+    top: calc(-1 * var(--dv-offset-y));
+    right: var(--dv-offset-x);
+    border-width: var(--dv-offset-y) calc(-1 * var(--dv-offset-x)) 0 0;
+    border-color: transparent;
+    background-clip: padding-box;
+    -webkit-backdrop-filter: var(--dv-popup-frost);
+    backdrop-filter: var(--dv-popup-frost);
+    box-shadow: inset 0 0 0 1px var(--dv-rear-line),
+        0 calc(12 * var(--dv-gap)) calc(32 * var(--dv-gap)) rgb(0 0 0 / 36%);
+}
+.dv-ui dialog.dv-stack::backdrop {
+    opacity: var(--dv-face);
+    background: var(--dv-veil);
+    -webkit-backdrop-filter: var(--dv-veil-frost);
+    backdrop-filter: var(--dv-veil-frost);
+}
+.dv-ui dialog.dv-stack {
+    padding: 20px 0 10px;
+    overflow: visible;
+    color: var(--dv-text);
+    width: min(420px, calc(100% - 48px));
+    max-height: none;
+}
+/* Scroll the content independently, so the back plates are never clipped. */
+.dv-ui .dv-dialog-body {
+    box-sizing: border-box;
+    max-height: calc(100dvh - 78px);
+    margin-inline: 12px;
+    padding: 8px 16px 18px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.dv-ui[data-dv-contrast="high"] .dv-backed::before {
+    display: none;
+}
+.dv-ui[data-dv-contrast="high"] :is(.dv-raised, .dv-depth) {
+    box-shadow: none;
+    text-shadow: none;
+}
+.dv-ui .dv-value {
+    font-family: var(--dv-display);
+    font-variant-numeric: tabular-nums;
+}
+/* The dial and its label stay fixed. Only the two indeterminate SVG arcs turn. */
+.dv-ui .dv-orbit {
+    transform-box: view-box;
+    transform-origin: center;
+    animation: dv-orbit var(--dv-orbit-time, 1.8s) linear infinite;
+}
+.dv-ui .dv-orbit.dv-counter {
+    animation-duration: calc(var(--dv-orbit-time, 1.8s) * 1.4);
+    animation-direction: reverse;
+}
+@keyframes dv-orbit {
+    to { transform: rotate(1turn); }
+}
+.dv-ui [data-dv-paused="true"] .dv-orbit {
+    animation-play-state: paused;
+}
+/* Hiding the parent SVG group alone can leave both animations alive in Chromium. */
+.dv-ui [data-loading="false"] .dv-orbit, .dv-ui[data-dv-motion="reduced"] .dv-orbit {
+    animation: none;
+}
+.dv-ui[data-dv-motion="reduced"] :is(.dv-backed, .dv-stack).dv-project {
+    transform: none;
+}
+.dv-ui :where(.dv-row, .dv-button) {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    gap: calc(2 * var(--dv-step));
+    min-block-size: 44px;
+    padding: calc(2 * var(--dv-step)) calc(3 * var(--dv-step));
+    font: inherit;
+    line-height: 1.45;
+    color: var(--dv-text);
+    text-decoration: none;
+    border-radius: var(--dv-radius);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    transition: background-color var(--dv-change) var(--dv-ease), color var(--dv-change) var(--dv-ease),
+        border-color var(--dv-change) var(--dv-ease), transform var(--dv-press) ease-out;
+}
+.dv-ui .dv-button {
+    display: inline-flex;
+    justify-content: center;
+    --dv-button-bg: var(--dv-plate);
+    --dv-button-line: var(--dv-boundary);
+    background: var(--dv-button-bg);
+    border: 1px solid var(--dv-button-line);
+}
+.dv-ui .dv-row {
+    --dv-row-bg: var(--dv-plate);
+    --dv-row-edge: transparent;
+    inline-size: 100%;
+    border: 0;
+    border-inline-start: 3px solid var(--dv-row-edge);
+    text-align: start;
+    background: var(--dv-row-bg);
+}
+.dv-ui .dv-row:is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], :has(input:checked)) {
+    --dv-row-edge: var(--dv-accent);
+    --dv-row-bg: var(--dv-selected);
+    --dv-row-depth: 1.5;
+    --dv-held: var(--dv-row-depth);
+    --dv-front: 5;
+    font-weight: 600;
+}
+@media (hover: hover) {
+    .dv-ui .dv-button:where(:not(:disabled, [aria-disabled="true"])):hover {
+        --dv-button-bg: var(--dv-hover);
+        --dv-point-depth: 1.25;
+    }
+    .dv-ui .dv-row:where(:not(:disabled, [aria-disabled="true"])):hover {
+        --dv-row-bg: var(--dv-hover);
+        --dv-point-depth: 1;
+    }
+}
+.dv-ui :is(.dv-row, .dv-button):focus-visible, .dv-ui .dv-row:has(input:focus-visible) {
+    --dv-point-depth: 1;
+}
+/* A persistent row stays readable while the selection changes. Never scale its hit box. */
+.dv-ui :is(.dv-row, .dv-button).dv-stack {
+    --dv-lift: var(--dv-row-depth, var(--dv-point-depth, .5));
+    --dv-distance: var(--dv-lift);
+    --dv-offset-x: calc(-2 * var(--dv-gap));
+    --dv-offset-y: calc(2 * var(--dv-gap));
+    position: relative;
+    border: 0;
+    background: transparent;
+    text-shadow: var(--dv-gap) var(--dv-gap) 0 rgb(0 0 0 / 48%),
+        calc(-1.5 * var(--dv-gap)) calc(2 * var(--dv-gap)) 0 rgb(217 244 255 / 10%);
+    transition: --dv-lift var(--dv-change) var(--dv-ease), --dv-front var(--dv-change) var(--dv-ease),
+        color var(--dv-change) var(--dv-ease);
+}
+.dv-ui :is(.dv-row, .dv-button).dv-stack::before, .dv-ui :is(.dv-row, .dv-button).dv-stack::after {
+    transition: background-color var(--dv-change) var(--dv-ease),
+        border-color var(--dv-change) var(--dv-ease);
+}
+.dv-ui .dv-row.dv-stack {
+    /* Move the selected face forward without moving its hit target. Compute on
+       the row because the registered per-control values do not inherit. */
+    --dv-rise: calc(1px * var(--dv-front, 0) * var(--dv-depth-enabled) * var(--dv-separation));
+    --dv-rim: clamp(.6, calc(var(--dv-front, 0) / 3), 1);
+}
+.dv-ui .dv-row.dv-stack::before {
+    /* Keep resting outlines quiet. Only the current row has the full rim. */
+    opacity: var(--dv-rim);
+}
+.dv-ui .dv-row.dv-stack::after {
+    transform: translate(calc(var(--dv-offset-x) + var(--dv-rise)), calc(var(--dv-offset-y) - var(--dv-rise)));
+    background-color: var(--dv-row-bg);
+    border: 0;
+    border-inline-start: 3px solid var(--dv-row-edge);
+}
+.dv-ui :is(.dv-row, .dv-button).dv-stack:where(:hover, :focus-visible, :focus-within) {
+    transition-duration: var(--dv-open), var(--dv-open), var(--dv-change);
+}
+.dv-ui :is(.dv-row, .dv-button).dv-stack:active {
+    --dv-lift: var(--dv-held, 0);
+    transition-duration: var(--dv-press);
+}
+.dv-ui[data-dv-contrast="high"] .dv-stack::before {
+    display: none;
+}
+.dv-ui[data-dv-contrast="high"] :is(.dv-row, .dv-button).dv-stack {
+    text-shadow: none;
+}
+.dv-ui .dv-button.dv-primary {
+    --dv-button-bg: var(--dv-cta);
+    --dv-button-line: var(--dv-accent);
+    color: var(--dv-bg);
+    font-weight: 600;
+    text-shadow: none;
+}
+@media (hover: hover) {
+    .dv-ui .dv-button.dv-primary:enabled:hover {
+        --dv-button-bg: var(--dv-cta-hover);
+        --dv-button-line: var(--dv-focus);
+    }
+}
+.dv-ui .dv-button:enabled:active:where(:not(.dv-stack)) {
+    transform: translateY(1px);
+}
+/* Real buttons, summaries and labelled inputs keep their native semantics. */
+.dv-ui .dv-button.dv-stack {
+    --dv-row-depth: var(--dv-point-depth, .75);
+}
+.dv-ui .dv-button.dv-stack::after {
+    border: 1px solid var(--dv-button-line);
+    background-color: var(--dv-button-bg);
+}
+.dv-ui details[open]:not(.leaving) > summary.dv-stack {
+    --dv-point-depth: 1.25;
+    --dv-button-line: var(--dv-accent);
+}
+.dv-ui .dv-stack:is(:disabled, [aria-disabled="true"], :has(input:disabled)) {
+    --dv-lift: 0;
+    --dv-front: 0;
+    --dv-button-bg: var(--dv-panel);
+    --dv-button-line: var(--dv-line);
+    color: var(--dv-muted);
+    cursor: not-allowed;
+}
+.dv-ui label.dv-row.dv-stack {
+    --dv-row-depth: var(--dv-point-depth, .5);
+    padding-inline: 10px 12px;
+    font-weight: 400;
+}
+.dv-ui label.dv-row.dv-stack:has(input:checked) {
+    --dv-row-depth: 1;
+    --dv-front: 3;
+}
+.dv-ui .dv-stack input:is([type="radio"], [type="checkbox"]) {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    accent-color: var(--dv-accent);
+    cursor: inherit;
+}
+.dv-ui .dv-slider {
+    --dv-track: linear-gradient(to right, var(--dv-accent) var(--dv-fill, 0%), var(--dv-boundary) var(--dv-fill, 0%));
+    --dv-rail-shadow: -2px 3px 0 rgb(0 0 0 / 44%);
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+}
+.dv-ui .dv-slider:is(:hover, :focus-visible) { --dv-rail-shadow: -3px 4px 0 rgb(0 0 0 / 54%); }
+.dv-ui .dv-slider:is(:active, :disabled) { --dv-rail-shadow: none; }
+.dv-ui .dv-slider::-webkit-slider-runnable-track {
+    background: var(--dv-track);
+    height: 5px;
+    box-shadow: var(--dv-rail-shadow);
+    transition: box-shadow var(--dv-change) var(--dv-ease);
+}
+.dv-ui .dv-slider::-webkit-slider-thumb {
+    appearance: none;
+    margin-top: -6px;
+    width: 13px;
+    height: 17px;
+    background: var(--dv-accent);
+    border: 1px solid var(--dv-focus);
+    box-shadow: var(--dv-rail-shadow);
+    transition: box-shadow var(--dv-press) var(--dv-ease);
+}
+.dv-ui .dv-slider::-moz-range-track {
+    background: var(--dv-track);
+    height: 5px;
+    box-shadow: var(--dv-rail-shadow);
+    transition: box-shadow var(--dv-change) var(--dv-ease);
+}
+.dv-ui .dv-slider::-moz-range-thumb {
+    width: 13px;
+    height: 17px;
+    background: var(--dv-accent);
+    border: 1px solid var(--dv-focus);
+    border-radius: 0;
+    box-shadow: var(--dv-rail-shadow);
+}
+.dv-ui[data-dv-contrast="high"] .dv-slider { --dv-rail-shadow: none; }
+.dv-ui :is(.dv-button, .dv-row):is(:disabled, [aria-disabled="true"]) {
+    --dv-row-bg: var(--dv-panel);
+    --dv-row-edge: var(--dv-line);
+    cursor: not-allowed;
+    color: var(--dv-muted);
+    background: var(--dv-panel);
+    border-color: var(--dv-line);
+}
+.dv-ui :focus-visible {
+    outline: 2px solid var(--dv-focus);
+    outline-offset: 2px;
+}
+.dv-ui[data-dv-motion="reduced"] {
+    --dv-press: 0ms;
+    --dv-change: 0ms;
+    --dv-open: 0ms;
+    --dv-scene: 0ms;
+}
+.dv-ui[data-dv-motion="reduced"] .dv-button:active {
+    transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .dv-ui {
+        --dv-press: 0ms;
+        --dv-change: 0ms;
+        --dv-open: 0ms;
+        --dv-scene: 0ms;
+    }
+    .dv-ui .dv-orbit {
+        animation: none;
+    }
+    .dv-ui :is(.dv-backed, .dv-stack).dv-project, .dv-ui .dv-button:enabled:active {
+        transform: none;
+    }
+}
+@media (forced-colors: active) {
+    .dv-ui {
+        --dv-depth-enabled: 0;
+    }
+    .dv-ui :is(.dv-raised, .dv-depth) {
+        text-shadow: none;
+        box-shadow: none;
+    }
+    .dv-ui .dv-backed::before, .dv-ui .dv-stack::before {
+        display: none;
+    }
+    .dv-ui :is(.dv-row, .dv-button).dv-stack {
+        text-shadow: none;
+    }
+    .dv-ui .dv-button.dv-stack { border: 1px solid ButtonText; }
+    .dv-ui .dv-slider { --dv-track: CanvasText; --dv-rail-shadow: none; }
+    .dv-ui .dv-slider::-webkit-slider-thumb { background: Highlight; border-color: CanvasText; }
+    .dv-ui .dv-row.dv-stack::after {
+        display: none;
+    }
+    .dv-ui :focus-visible {
+        outline-color: Highlight;
+    }
+    .dv-ui .dv-row:is([aria-current]:not([aria-current="false"]), [aria-selected="true"], [aria-pressed="true"], :has(input:checked)) {
+        border-inline-start: 5px double Highlight;
+        text-decoration: underline;
+    }
+}

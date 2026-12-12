@@ -6,60 +6,162 @@
         <title>Agent Dock · 子代理</title>
         <style>/* PANEL_CSS */</style>
     </head>
-    <body>
-        <header class="app-header">
-            <div class="app-title"><span class="branch-icon" aria-hidden="true"><img src="__AGENT_DOCK_ICON__" width="22" height="22" alt=""></span><h1>Agent Dock</h1><span class="count" id="count">0</span></div>
-            <div class="header-actions"><span class="connection" id="connection">正在连接</span><button class="icon-button" id="refresh" aria-label="刷新会话" title="刷新会话"><i data-lucide="refresh-cw"></i></button></div>
+    <body class="dv-ui">
+        <svg class="terrain" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none">
+            <defs>
+                <pattern id="streets" width="164" height="110" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
+                    <path d="M0 0H164V110H0Z M0 48H164 M60 0V48 M118 48V110 M98 0V48 M42 48V110" stroke="currentColor" opacity=".25"/>
+                    <path d="M6 6H54V42H6Z M66 6H92V42H66Z M104 6H158V42H104Z M6 54H36V104H6Z M48 54H112V104H48Z M124 54H158V104H124Z" fill="currentColor" opacity=".06"/>
+                </pattern>
+            </defs>
+            <path fill="url(#streets)" d="M0 0H1200V900H0Z"/>
+            <g stroke="currentColor" opacity=".35">
+                <path stroke-width="3" d="M-24 295L706-30M-60 352L181 245L368 260L1010-24M725 972L787 762L1062 640L1270 648"/>
+                <path d="M140 960L314 498L570 384L705 147L1131-44M874-10L1246 822M0 360L184 278L263 287"/>
+                <circle cx="1048" cy="360" r="262"/><circle cx="1048" cy="360" r="275" stroke-width="12" stroke-dasharray="1 9"/>
+                <circle cx="1048" cy="360" r="342" stroke-dasharray="170 8 12 6"/>
+            </g>
+            <path stroke="var(--accent)" d="M734 0L905 384L1200 253M-40 624L224 507L407 507L650 399" opacity=".32"/>
+        </svg>
+        <header class="app-header dv-glass">
+            <div class="app-title">
+                <button id="drawer" class="icon-button" aria-controls="sidebar" aria-expanded="false" aria-label="会话列表" title="会话列表"><i data-lucide="panel-left"></i></button>
+                <span class="branch-icon" aria-hidden="true"><img src="__AGENT_DOCK_ICON__" width="24" height="24" alt=""></span>
+                <h1 class="dv-depth">Agent Dock</h1>
+            </div>
+            <div class="header-actions">
+                <span class="connection" id="connection">正在连接</span>
+                <button class="icon-button" id="refresh" aria-label="刷新会话" title="刷新会话"><i data-lucide="refresh-cw"></i></button>
+                <button class="icon-button" id="appearance" aria-label="显示设置" title="显示设置" popovertarget="display-menu"><i data-lucide="sliders-horizontal"></i></button>
+                <div id="display-menu" class="dock-menu dv-stack dv-project" popover="manual" aria-label="显示设置">
+                    <div class="menu-body">
+                        <strong class="dv-depth">显示设置</strong>
+                        <label class="dv-row dv-stack"><input type="checkbox" id="glass" checked>毛玻璃</label>
+                        <label class="dv-row dv-stack"><input type="checkbox" id="contrast">高对比</label>
+                        <label class="dv-row dv-stack"><input type="checkbox" id="motion">减弱动效</label>
+                    </div>
+                </div>
+            </div>
         </header>
         <div id="error" class="error-banner" role="alert" hidden></div>
-        <div id="status-message" class="status-message" hidden>
+        <div id="status-message" class="status-message dv-glass" hidden>
             <i data-lucide="circle-check"></i>
             <span id="status-message-text" role="status" aria-live="polite" aria-atomic="true"></span>
             <button id="dismiss-message" class="icon-button" aria-label="关闭提示" title="关闭提示"><i data-lucide="x"></i></button>
         </div>
         <main class="workspace">
-            <aside class="sidebar">
-                <div class="sidebar-heading"><span>会话</span><button id="create" class="icon-button" aria-label="新建子代理" title="新建子代理"><i data-lucide="plus"></i></button></div>
-                <input id="search" type="search" placeholder="搜索子代理" aria-label="搜索子代理">
-                <div class="filters" aria-label="会话筛选"><button data-filter="current" aria-pressed="true">会话</button><button data-filter="archive" aria-pressed="false">归档</button></div>
+            <button class="scrim" hidden tabindex="-1" aria-label="收起会话列表"></button>
+            <aside class="sidebar dv-glass" id="sidebar">
+                <div class="sidebar-heading"><span>会话列表 <span class="count dv-value" id="count">0</span></span><button id="create" class="dv-button dv-stack dv-primary" aria-label="新建子代理" title="新建子代理"><i data-lucide="plus"></i>新建</button></div>
+                <label class="search-box"><i data-lucide="search"></i><input id="search" type="search" placeholder="搜索子代理" aria-label="搜索子代理"></label>
+                <div class="filters" aria-label="会话筛选"><button data-filter="current" aria-pressed="true">会话</button><button data-filter="archive" aria-pressed="false">归档</button><button data-filter="prepared" aria-pressed="false">准备记录</button></div>
                 <nav id="agents" aria-label="子代理列表"></nav>
-                <footer class="sidebar-footer">Agent Dock <span>本地连接</span></footer>
+                <footer class="sidebar-footer"><i data-lucide="network"></i><span id="session-summary"></span></footer>
             </aside>
             <section class="agent-pane" aria-label="子代理详情">
-                <header class="agent-header"><div><h2 id="agent-title">选择一个子代理</h2><p id="agent-meta">查看对话与执行进度</p></div><div class="header-actions"><span id="agent-state" class="status-dot" role="img" hidden></span><button id="archive" class="secondary" disabled>归档</button></div></header>
+                <div id="welcome" hidden>
+                    <div class="beacon" aria-hidden="true">
+                        <svg viewBox="0 0 180 180" fill="none" stroke="currentColor">
+                            <circle cx="90" cy="90" r="84" stroke-dasharray="1 5" stroke-width="6"/>
+                            <circle cx="90" cy="90" r="74" opacity=".5"/>
+                            <circle cx="90" cy="90" r="62" stroke-dasharray="43 8 1 7" opacity=".4"/>
+                            <path d="M16 90a74 74 0 0 1 118-59M164 90a74 74 0 0 1-41 66" stroke="var(--accent)" stroke-width="3"/>
+                            <path d="M6 90h26M148 90h26M90 6v26M90 148v26"/>
+                        </svg>
+                        <i data-lucide="workflow"></i>
+                    </div>
+                    <h2 id="welcome-title" class="dv-backed dv-depth dv-project">暂无会话</h2>
+                    <p id="welcome-note"></p>
+                    <div class="welcome-actions">
+                        <button id="start" class="dv-button dv-stack dv-primary"><i data-lucide="plus"></i>新建子代理</button>
+                        <button id="switch-filter" class="dv-button dv-stack"><i data-lucide="archive"></i><span>查看归档</span></button>
+                    </div>
+                </div>
+                <header class="agent-header dv-stack dv-project">
+                    <span class="signal" aria-hidden="true"></span>
+                    <div class="identity"><div class="state-line"><span id="agent-state" class="status-dot" aria-hidden="true" hidden></span><span id="state-label"></span></div>
+                        <h2 class="dv-depth" id="agent-title">选择一个子代理</h2><p id="agent-meta">查看对话与执行进度</p>
+                    </div>
+                    <div class="header-actions">
+                        <div id="context-ring" role="img" hidden></div>
+                        <button id="find" class="icon-button" aria-label="搜索会话全文" title="搜索会话全文" disabled><i data-lucide="search"></i></button>
+                        <button id="manage" class="icon-button" aria-label="会话操作" title="会话操作" popovertarget="actions" disabled><i data-lucide="ellipsis"></i></button>
+                        <div id="actions" class="dock-menu dv-stack dv-project" popover="manual" aria-label="会话操作">
+                            <div class="menu-body">
+                                <button id="pin" class="dv-row dv-stack"><i data-lucide="pin"></i><span>置顶</span></button>
+                                <button id="rename" class="dv-row dv-stack"><i data-lucide="pencil"></i>重命名</button>
+                                <button id="export" class="dv-row dv-stack"><i data-lucide="download"></i>导出 Markdown</button>
+                                <button id="archive" class="dv-row dv-stack" disabled><i data-lucide="archive"></i>归档</button>
+                            </div>
+                        </div>
+                    </div>
+                </header>
                 <section id="permissions" class="permissions" aria-label="待审批操作" hidden></section>
-                <div id="usage-strip" class="usage-strip" aria-label="会话用量概览"></div>
-                <div class="detail-tabs"><button data-view="conversation" aria-pressed="true">对话</button><button data-view="usage" aria-pressed="false">用量</button><button data-view="diagnostics" aria-pressed="false">诊断</button></div>
-                <div id="conversation" class="conversation" role="log" aria-label="代理对话"></div>
+                <div id="usage-strip" class="usage-strip dv-glass" aria-label="会话用量概览"></div>
+                <div class="detail-tabs">
+                    <button data-view="conversation" aria-pressed="true"><i data-lucide="messages-square"></i>对话</button>
+                    <button data-view="usage" aria-pressed="false"><i data-lucide="chart-no-axes-column"></i>用量</button>
+                    <button data-view="diagnostics" aria-pressed="false"><i data-lucide="activity"></i>诊断</button>
+                    <button id="jump-latest" hidden>回到最新</button>
+                </div>
+                <div id="conversation" class="conversation" role="log" aria-label="代理对话" tabindex="0"></div>
                 <div id="usage" class="usage" hidden></div>
                 <div id="diagnostics" class="diagnostics" hidden></div>
                 <p id="closed-hint" class="closed-hint" hidden>会话已关闭，历史记录仍可查看</p>
-                <form id="composer" class="composer">
+                <form id="composer" class="composer dv-glass">
                     <label class="sr-only" for="prompt">发送后续指令</label>
                     <textarea id="prompt" rows="2" placeholder="发送后续指令…" disabled></textarea>
                     <div id="prompt-preview" class="prompt-preview markdown" role="region" aria-label="Markdown 预览" hidden></div>
                     <div class="composer-footer">
                         <span id="composer-hint">选择一个可用会话</span>
-                        <div class="composer-actions"><button type="button" id="preview-toggle" class="preview-toggle" aria-pressed="false" aria-controls="prompt-preview" disabled>预览</button><button type="button" id="cancel" class="secondary" hidden>停止</button><button type="submit" id="send" class="primary" aria-label="发送" title="发送" disabled><i data-lucide="arrow-up"></i></button></div>
+                        <div class="composer-actions"><button type="button" id="preview-toggle" class="preview-toggle dv-button dv-stack" aria-pressed="false" aria-controls="prompt-preview" disabled>预览</button><button type="button" id="cancel" class="secondary dv-button dv-stack" hidden>停止</button><button type="submit" id="send" class="primary dv-button dv-primary dv-stack" aria-label="发送" title="发送" disabled><i data-lucide="arrow-up"></i></button></div>
                     </div>
                 </form>
             </section>
         </main>
-        <dialog id="session-setup" class="session-setup" aria-labelledby="setup-title" aria-describedby="setup-description">
-            <div class="setup-heading"><h2 id="setup-title">新建子代理</h2><p id="setup-description">选择 Agent、模型与思考强度，配置好后开始对话。</p></div>
-            <p id="setup-status" class="setup-status" role="status" hidden></p>
-            <p id="setup-error" class="setup-error" role="alert" hidden></p>
-            <div class="setup-fields"></div>
-            <p class="setup-note">选项由 Agent 提供，切换模型后会自动更新。</p>
-            <div class="setup-worktree">
-                <label><input type="checkbox" id="setup-isolate"> 使用独立 Git worktree</label>
-                <div id="setup-worktree-fields" hidden>
-                    <label for="setup-repo">本机 Git 仓库路径</label>
-                    <input id="setup-repo" type="text" placeholder="D:\Projects\my-repo" spellcheck="false" autocomplete="off">
-                    <p class="setup-note">从当前已提交的 HEAD 创建分支。归档后保留目录和分支。</p>
-                </div>
+        <dialog id="rename-dialog" class="session-setup dv-stack dv-project" aria-labelledby="rename-title">
+            <div class="dv-dialog-body">
+                <form id="rename-form">
+                    <h2 class="dv-depth" id="rename-title">重命名会话</h2>
+                    <input id="new-name" aria-label="会话名称" required maxlength="100" autocomplete="off">
+                    <div class="setup-actions"><button type="button" class="secondary dv-button dv-stack" data-dismiss>取消</button><button class="primary dv-button dv-primary dv-stack">保存</button></div>
+                </form>
             </div>
-            <div class="setup-actions"><button type="button" id="setup-cancel" class="secondary">取消</button><button type="button" id="setup-confirm" class="primary" disabled>开始使用</button></div>
+        </dialog>
+        <dialog id="history-dialog" class="session-setup dv-stack dv-project" aria-labelledby="history-title">
+            <div class="dv-dialog-body">
+                <div class="dialog-title"><h2 class="dv-depth" id="history-title">搜索会话全文</h2><button data-dismiss class="icon-button" aria-label="关闭搜索" title="关闭搜索"><i data-lucide="x"></i></button></div>
+                <form id="history-form"><input id="history-query" type="search" maxlength="256" required placeholder="查找消息、思考和工具输出" aria-label="搜索内容"><button class="primary dv-button dv-primary dv-stack" aria-label="查找" title="查找"><i data-lucide="search"></i></button></form>
+                <p id="history-status" role="status"></p>
+                <div id="history-results"></div>
+                <button id="more-hits" class="secondary dv-button dv-stack" hidden>更多结果</button>
+            </div>
+        </dialog>
+        <dialog id="copy-dialog" class="session-setup dv-stack dv-project" aria-labelledby="copy-title">
+            <div class="dv-dialog-body">
+                <div class="dialog-title"><h2 class="dv-depth" id="copy-title">复制内容</h2><button data-dismiss class="icon-button" aria-label="关闭" title="关闭"><i data-lucide="x"></i></button></div>
+                <textarea id="copy-value" rows="4" readonly aria-label="待复制内容"></textarea>
+                <button id="copy-value-button" class="secondary dv-button dv-stack"><i data-lucide="copy"></i>复制</button>
+            </div>
+        </dialog>
+        <dialog id="session-setup" class="session-setup dv-stack dv-project" aria-labelledby="setup-title" aria-describedby="setup-description">
+            <div class="dv-dialog-body">
+                <div class="setup-heading"><h2 class="dv-depth" id="setup-title">新建子代理</h2><p id="setup-description">选择 Agent 后，读取可用模型与思考强度。</p></div>
+                <p id="setup-status" class="setup-status" role="status" hidden></p>
+                <p id="setup-error" class="setup-error" role="alert" hidden></p>
+                <div class="setup-fields"></div>
+                <p class="setup-note" id="setup-mode-note" hidden>已启用 Bypass。Claude Code 可直接修改文件和执行命令，操作范围可能超出工作目录。</p>
+                <p class="setup-note">选项由 Agent 提供，切换模型后会自动更新。</p>
+                <div class="setup-worktree">
+                    <label class="dv-row dv-stack"><input type="checkbox" id="setup-isolate"> 使用独立 Git worktree</label>
+                    <div id="setup-worktree-fields" hidden>
+                        <label for="setup-repo">本机 Git 仓库路径</label>
+                        <input id="setup-repo" type="text" placeholder="D:\Projects\my-repo" spellcheck="false" autocomplete="off">
+                        <p class="setup-note">从当前已提交的 HEAD 创建分支。归档后保留目录和分支。</p>
+                    </div>
+                </div>
+                <div class="setup-actions"><button type="button" id="setup-cancel" class="secondary dv-button dv-stack">取消</button><button type="button" id="setup-confirm" class="primary dv-button dv-primary dv-stack" disabled>开始使用</button></div>
+            </div>
         </dialog>
         <script type="module">/* PANEL_JS */</script>
     </body>

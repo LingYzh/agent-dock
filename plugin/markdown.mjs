@@ -1,4 +1,5 @@
 import { Marked } from 'marked';
+import { createElement, Square, SquareCheck } from 'lucide';
 import DOMPurify from 'dompurify';
 import { linkTarget } from './link-target.mjs';
 
@@ -14,7 +15,7 @@ const parser = new Marked({
     renderer: {
         // Agent output is untrusted. Raw HTML stays visible text, never executable UI.
         html({ text }) { return escapeHtml(text); },
-        checkbox({ checked }) { return checked ? '☑ ' : '☐ '; },
+        checkbox({ checked }) { return checked ? '<span class="task-done"></span> ' : '<span class="task-open"></span> '; },
         link({ href, title, tokens }) {
             const label = this.parser.parseInline(tokens);
             const target = linkTarget(href);
@@ -28,12 +29,22 @@ const parser = new Marked({
 export function renderMarkdown(source, onLink) {
     const fragment = DOMPurify.sanitize(parser.parse(String(source || '')), {
         RETURN_DOM_FRAGMENT: true,
-        ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'blockquote', 'ul', 'ol', 'li', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a'],
+        ALLOWED_TAGS: ['p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'del', 'blockquote', 'ul', 'ol', 'li', 'pre', 'code', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'span'],
         ALLOWED_ATTR: ['href', 'title', 'class', 'start', 'align'],
         ALLOW_DATA_ATTR: false,
         ALLOW_ARIA_ATTR: false,
         ALLOWED_URI_REGEXP: /^(?:https?:\/\/|mailto:|file:\/\/\/)/i
     });
+    // Create trusted library SVGs after sanitizing. Agent-provided SVG and
+    // HTML remain escaped and the sanitizer never needs SVG permissions.
+    for (const slot of fragment.querySelectorAll('.task-done, .task-open')) {
+        const done = slot.classList.contains('task-done');
+        const icon = createElement(done ? SquareCheck : Square);
+        icon.setAttribute('class', 'task-icon');
+        icon.setAttribute('role', 'img');
+        icon.setAttribute('aria-label', done ? '已完成' : '未完成');
+        slot.replaceWith(icon);
+    }
     for (const link of fragment.querySelectorAll('a[href]')) {
         if (!linkTarget(link.getAttribute('href'))) {
             link.removeAttribute('href');

@@ -96,7 +96,7 @@ export class AcpSessionPool {
                 checkOpen();
                 if (method === 'initialize') return host.initialization ??= transport.request(method, params, timeout);
                 if (method === 'session/new') return open(params, timeout);
-                if (method === 'session/load') bind(params.sessionId);
+                if (method === 'session/load' || method === 'session/resume') bind(params.sessionId);
                 checkSession(params);
                 return transport.request(method, params, timeout);
             },

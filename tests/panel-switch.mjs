@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { panelSync } from '../plugin/panel-sync.mjs';
-import { createPanelCache, mergePanelState, panelSyncArgs } from '../plugin/panel-state.mjs';
+import { createPanelCache, mergePanelState, panelSyncArgs, prependPanelHistory, readPanelUpdate } from '../plugin/panel-state.mjs';
 import { projectEvents } from '../plugin/panel-view.mjs';
 import { panelDetail } from '../plugin/panel-detail.mjs';
 
@@ -40,6 +40,67 @@ assert.equal(latest.hasMore, false);
 assert.equal(latest.replace, true);
 assert.equal(mergePanelState(stale, latest), latest, 'A reset cannot concatenate a gap into old history');
 assert.equal(panelSync(registry, { id: 'a', after: 100 }).agent.cursor, 300, 'Legacy forward paging remains unchanged');
+
+// An older recent-mode service can respond with one intermediate page. Never
+// expose that page or walk the other 148 pages before showing the latest turn.
+const live = transcript('live', 10000);
+live.status = 'running';
+registry.set(live.id, live);
+const requests = [];
+const partial = { id: live.id, startCursor: 5, cursor: 205, sourceCursor: 30000, hasMore: true, events: live.events.slice(5, 205) };
+const recovered = await readPanelUpdate(async function earlierBridge(args) {
+    requests.push(args);
+    if (args.after !== undefined) return { agent: partial };
+    return panelSync(registry, args);
+}, { id: live.id, recent: true, compact: true, after: 5 });
+assert.equal(requests.length, 2);
+assert.equal(requests[1].after, undefined);
+assert.equal(recovered.agent.cursor, 30000);
+assert.equal(recovered.agent.replace, true);
+assert.equal(recovered.agent.events.at(-1).seq, 30000);
+assert.equal(panelSyncArgs(partial, live.id).after, undefined);
+let retries = 0;
+await assert.rejects(readPanelUpdate(async () => {
+    retries++;
+    return { agent: partial };
+}, requests[0]), /最新记录/);
+assert.equal(retries, 2, 'An incompatible response cannot start an automatic catch-up loop');
+
+// Normal small deltas should stay bounded even if no single burst is big
+// enough for a server-side reset. Every trimmed event remains pageable.
+const reader = recovered.agent;
+let window = reader;
+for (let index = 0; index < 30; index++) {
+    for (const event of transcript('more', 20).events) live.events.push({ ...event, seq: live.events.length + 1 });
+    window = mergePanelState(window, panelSync(registry, panelSyncArgs(window, live.id)).agent);
+    assert.ok(window.events.length <= 400);
+    assert.equal(window.events[0].seq, window.startCursor + 1);
+    assert.equal(window.events.at(-1).seq, live.events.length);
+}
+assert.equal(reader.cursor, 30000);
+assert.equal(reader.events.at(-1).seq, reader.cursor);
+for (const snapshot of [window, reader]) {
+    const page = panelSync(registry, { id: live.id, recent: true, compact: true, before: snapshot.startCursor }).agent;
+    const combined = prependPanelHistory(snapshot, page);
+    assert.deepEqual(combined.events, live.events.slice(combined.startCursor, snapshot.cursor));
+    assert.equal(prependPanelHistory(combined, page), combined);
+}
+
+// No whole-journal usage scan for every streaming chunk. A completed report,
+// turn or usage event must still invalidate the cached summary.
+function appendLive(method, params) {
+    live.events.push({ seq: live.events.length + 1, method, params });
+    window = mergePanelState(window, panelSync(registry, panelSyncArgs(window, live.id)).agent);
+    return window.usage;
+}
+const beforeStream = window.usage;
+appendLive('bridge/prompt', { text: 'Streaming' });
+assert.equal(appendLive('session/update', { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'part' } } }), beforeStream);
+assert.equal(appendLive('bridge/turn_end', { usage: { totalTokens: 123 } }).session.totalTokens, 123);
+assert.deepEqual(appendLive('session/update', { update: { sessionUpdate: 'usage_update', used: 10, size: 100 } }).context, { used: 10, size: 100 });
+appendLive('bridge/prompt', { text: '/context' });
+appendLive('session/update', { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'Tokens: 24 / 100' } } });
+assert.deepEqual(appendLive('bridge/turn_end', { stopReason: 'end_turn' }).reports.context.contextEstimate, { used: 24, size: 100 });
 
 const large = transcript('large', 40, 6000);
 registry.set(large.id, large);

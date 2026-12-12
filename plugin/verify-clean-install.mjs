@@ -33,7 +33,9 @@ const prepared = JSON.parse(await node(['bootstrap.mjs', '--prepare']));
 assert.ok(prepared.runtime.startsWith(home));
 // Preparation must not write a user locator unless --install was explicitly used.
 await assert.rejects(readFile(path.join(local, 'AgentDock/installation.json')), { code: 'ENOENT' });
+await writeFile(path.join(home, 'settings.json'), JSON.stringify({ claudePermissionMode: 'bypassPermissions' }));
 const installed = JSON.parse(await node(['bootstrap.mjs', '--install']));
+assert.equal(JSON.parse(await readFile(path.join(home, 'settings.json'), 'utf8')).claudePermissionMode, 'bypassPermissions');
 assert.equal(JSON.parse(await readFile(path.join(local, 'AgentDock/installation.json'), 'utf8')).home, home);
 const firstMarker = await readFile(path.join(installed.runtime, '.ready.json'), 'utf8');
 assert.equal(JSON.parse(await node(['bootstrap.mjs', '--prepare'])).runtime, prepared.runtime);
@@ -51,7 +53,14 @@ try {
         env,
     }));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 12);
+    assert.equal(tools.tools.length, 15);
+    assert.ok(tools.tools.find(tool => tool.name === 'agent_spawn').inputSchema.properties.provider.enum.includes('dsh'));
+    for (const name of ['agent_spawn', 'agent_configure']) {
+        assert.deepEqual(tools.tools.find(tool => tool.name === name).inputSchema.properties.permissionMode.enum, ['default', 'plan', 'auto', 'acceptEdits', 'bypassPermissions']);
+    }
+    for (const name of ['panel_manage', 'panel_search', 'panel_export']) {
+        assert.deepEqual(tools.tools.find(tool => tool.name === name)._meta.ui.visibility, ['app']);
+    }
     const list = await client.callTool({ name: 'agent_list', arguments: {} });
     assert.ok(!list.isError);
     assert.deepEqual(list.structuredContent.agents, []);
@@ -60,8 +69,12 @@ try {
     const missing = await client.callTool({ name: 'agent_spawn', arguments: { provider: 'agy', name: 'missing provider test' } });
     assert.equal(missing.isError, true);
     assert.match(missing.content[0].text, /CLI was not found/);
+    const panel = await client.callTool({ name: 'open_panel', arguments: {} });
+    assert.ok(!panel.isError);
+    assert.deepEqual(panel.structuredContent.agents, []);
     const html = await client.readResource({ uri: 'ui://agy-acp-probe/panel-v2.html' });
     assert.match(html.contents[0].text, /status-message/);
+    assert.match(html.contents[0].text, /id="history-dialog"/);
     const result = { passed: true, emptyProfile: true, missingAgyActionable: true, noLoginOrCCSRequiredForPanel: true, customPathWithSpacesAndUnicode: true, installIdempotent: true, liveSessions: 0, promptsSent: 0 };
     await writeFile(path.join(qa, 'clean-install-result.json'), JSON.stringify(result, null, 4));
     console.log(JSON.stringify(result));

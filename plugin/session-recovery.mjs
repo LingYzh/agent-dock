@@ -2,14 +2,16 @@ import { initializeParams } from './identity.mjs';
 import { configureSession } from './session-config.mjs';
 
 export function sessionParams(agent) {
-    return { cwd: agent.cwd, mcpServers: [], ...(agent.provider === 'claude' ? { _meta: { claudeCode: { options: { allowDangerouslySkipPermissions: false } } } } : {}) };
+    // Let the adapter decide which modes are available for this user and host.
+    // Creation and recovery both confirm the requested mode before any prompt.
+    return { cwd: agent.cwd, mcpServers: [] };
 }
 
 function savedConfiguration(options = []) {
     const requested = {};
-    for (const [key, category, ids] of [['model', 'model', ['model']], ['thoughtLevel', 'thought_level', ['thought_level', 'effort']], ['permissionMode', 'mode', ['mode']]]) {
+    for (const [key, category, ids] of [['model', 'model', ['model']], ['thoughtLevel', 'thought_level', ['thought_level', 'effort', 'reasoning_effort']], ['permissionMode', 'mode', ['mode']]]) {
         const option = options.find((item) => item.category === category) || options.find((item) => ids.includes(item.id));
-        if (option) requested[key] = option.currentValue;
+        if (option && option.currentValue !== '') requested[key] = option.currentValue;
     }
     return requested;
 }
@@ -25,13 +27,15 @@ export async function restoreSession(agent, createClient, record) {
     try {
         // session/load replays history. Keep our durable timeline as the source of
         // truth; replay must not duplicate messages, tool calls or token usage.
-        agent.client = createClient(agent, true);
+        agent.client = await createClient(agent, true);
         agent.info = await agent.client.request('initialize', initializeParams());
-        if (!agent.sessionId || !agent.info.agentCapabilities?.loadSession) throw new Error('Agent does not support loading this saved session');
+        const capabilities = agent.info.agentCapabilities;
+        const resume = agent.provider === 'dsh' && capabilities?.sessionCapabilities?.resume;
+        if (!agent.sessionId || !(resume || capabilities?.loadSession)) throw new Error('Agent does not support loading this saved session');
         let loaded;
         let recreated = false;
         try {
-            loaded = await agent.client.request('session/load', { ...sessionParams(agent), sessionId: agent.sessionId }, 60000);
+            loaded = await agent.client.request(resume ? 'session/resume' : 'session/load', { ...sessionParams(agent), sessionId: agent.sessionId }, 60000);
         } catch (error) {
             let code;
             try { code = JSON.parse(error.message).code; } catch {}

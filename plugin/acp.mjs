@@ -13,7 +13,7 @@ export class AcpClient {
         this.permissions = new Map();
         this.onPermission = options.onPermission;
         this.onDisconnect = options.onDisconnect;
-        this.process = spawn(executable, options.args || ['acp'], { cwd, env: { ...agentEnvironment(), ...options.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+        this.process = spawn(executable, options.args || ['acp'], { cwd, env: options.launchEnv ?? { ...agentEnvironment(), ...options.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
         this.process.stderr.on('data', function ignoreDiagnosticOutput() {});
         this.process.stdin.on('error', (error) => this.fail(error));
         createInterface({ input: this.process.stdout }).on('line', (line) => this.receive(line));
