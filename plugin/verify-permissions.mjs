@@ -132,6 +132,15 @@ await assert.rejects(configureSession({ ...cc, provider: 'agy' }, { permissionMo
 await assert.rejects(configureSession({ ...cc, configOptions: [{ ...modes, options: [{ value: 'default' }] }] }, sessionDefaults(local, {})), /Unsupported permissionMode/);
 await assert.rejects(configureSession({ ...cc, client: { async request() { return { configOptions: [modes] }; } } }, sessionDefaults(local, {})), /did not confirm/);
 await assert.rejects(configureSession({ ...cc, provider: 'agy' }, { permissionMode: 'auto' }), /not allowed/);
+const agyMode = { ...modes, options: [...modes.options, { value: 'accept-edits' }] };
+const agy = { provider: 'agy', configOptions: [agyMode], client: {
+    async request(method, { value }) { return { configOptions: [{ ...agyMode, currentValue: value }] }; }
+} };
+await configureSession(agy, { permissionMode: 'accept-edits' });
+assert.equal(permissionChoice(agy).currentValue, 'accept-edits');
+assert.deepEqual(permissionChoice(agy).options.map(option => option.value), ['plan', 'default', 'accept-edits']);
+await assert.rejects(configureSession(agy, { permissionMode: 'acceptEdits' }), /not allowed/);
+await assert.rejects(configureSession(cc, { permissionMode: 'accept-edits' }), /not allowed/);
 await assert.rejects(configureSession({ ...cc, configOptions: [{ ...modes, options: [] }] }, { permissionMode: 'auto' }), /Unsupported permissionMode/);
 await assert.rejects(configureSession({ ...cc, client: { async request() { return { configOptions: [modes] }; } } }, { permissionMode: 'auto' }), /did not confirm/);
 const summary = usageSummary({ events: [

@@ -1,0 +1,10 @@
+/* Only the face carries the action color. Keep the face and glyph centered
+   together, while the rear outline keeps the stack's lift and press motion. */
+.dv-ui .dv-button.dv-stack.dv-primary,
+.dv-ui .dv-button.dv-stack.dv-primary::before {
+    background: transparent;
+}
+.dv-ui .dv-button.dv-stack.dv-primary::after {
+    background: var(--dv-button-bg);
+    transform: none;
+}

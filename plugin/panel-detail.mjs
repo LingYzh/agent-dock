@@ -43,7 +43,10 @@ function projectMessage(event) {
     const value = typeof text === 'string' && text.length > 16384 ? preview(text, seq, 'text') : { text };
     const compact = { seq, ...(at !== undefined && { at }), method, params: {} };
     if (value.ref) compact.textRef = value.ref;
-    if (method === 'bridge/prompt') compact.params.text = value.text;
+    if (method === 'bridge/prompt') {
+        compact.params.text = value.text;
+        if (params.settings) compact.params.settings = params.settings;
+    }
     else if (method === 'bridge/error') compact.params.message = value.text;
     else if (method === 'bridge/recovered') compact.params = { recreated: params.recreated, interrupted: params.interrupted };
     else if (method === 'bridge/permission_resolved') compact.params = { optionKind: params.optionKind, outcome: { outcome: params.outcome?.outcome } };

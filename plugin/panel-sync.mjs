@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { usageSummary } from './usage.mjs';
 import { compactPanelEvent } from './panel-detail.mjs';
+import { sessionSettings } from './session-config.mjs';
 
 const maxEvents = 200;
 const maxBytes = 256 * 1024;
@@ -76,7 +77,9 @@ function fullUsage(agent) {
         while (cached.cursor < cursor) {
             const event = agent.events[cached.cursor];
             const type = event.params?.update?.sessionUpdate;
-            if (event.method === 'bridge/turn_end' || type === 'usage_update' || type === 'available_commands_update') break;
+            if ((event.method === 'bridge/prompt' && event.at) || event.method === 'bridge/turn_end' ||
+                (type === 'agent_message_chunk' && cached.memo.timing && !cached.memo.timing.done && cached.memo.timing.seconds === undefined && event.params.update.content?.text) ||
+                type === 'usage_update' || type === 'available_commands_update') break;
             cached.cursor++;
         }
         if (cached.cursor === cursor) return cached.summary;
@@ -92,7 +95,7 @@ function fullUsage(agent) {
 export function panelSync(registry, args = {}) {
     const agents = [...registry.values()].map(agent => ({
         id: agent.id, name: agent.name, provider: agent.provider || 'agy', status: agent.status,
-        pinned: agent.pinned, preparation: agent.preparation, cursor: agent.savedCursor ?? agent.events.length
+        pinned: agent.pinned, origin: agent.origin, preparation: agent.preparation, cursor: agent.savedCursor ?? agent.events.length
     }));
     const roster = args.stable ? agents.map(({ cursor, ...fields }) => fields) : agents;
     const revision = createHash('sha256').update(JSON.stringify(roster)).digest('hex').slice(0, 16);
@@ -135,13 +138,13 @@ export function panelSync(registry, args = {}) {
     const next = latest?.cursor ?? events.at(-1)?.seq ?? after;
     const usage = args.recent ? fullUsage(agent) : undefined;
     response.agent = {
-        id: agent.id, name: agent.name, provider: agent.provider || 'agy', status: agent.status,
-        sessionId: agent.sessionId, cwd: agent.cwd, worktree: agent.worktree, archive: agent.archive, info: { protocolVersion: agent.info?.protocolVersion },
-        configOptions: args.stable ? agent.configOptions?.map(({ id, category, currentValue, options }) => ({
-            id, category, currentValue, options: options?.filter(option => option.value === currentValue).map(({ value, name, group }) => ({ value, name, group }))
+        id: agent.id, name: agent.name, provider: agent.provider || 'agy', origin: agent.origin, status: agent.status,
+        sessionId: agent.sessionId, cwd: agent.cwd, worktree: agent.worktree, ...sessionSettings(agent), archive: agent.archive, info: { protocolVersion: agent.info?.protocolVersion },
+        configOptions: args.stable && !args.choices ? agent.configOptions?.map(({ id, category, currentValue, options }) => ({
+            id, category, currentValue, options: options?.filter(option => option.value === currentValue).map(({ value, name, group, modelProvider }) => ({ value, name, group, modelProvider }))
         })) : agent.configOptions, availableCommands: (agent.availableCommands || []).map(({ name }) => ({ name })),
         contextUsage: args.stable ? undefined : agent.contextUsage, pendingPermissions: agent.client?.permissionSnapshots() || [],
-        pinned: agent.pinned, preparation: agent.preparation,
+        pinned: agent.pinned, preparation: agent.preparation, pendingConfiguration: agent.pendingConfiguration,
         error: args.stable ? agent.error?.slice(0, 2048) : agent.error, result: args.stable ? undefined : agent.result, events: latest?.events ?? events, cursor: next, sourceCursor: cursor, hasMore: next < cursor,
         ...(args.recent ? { startCursor: latest?.startCursor ?? after, usage } : {}),
         ...(args.compact ? { detailAvailable: true, historyWindow: true } : {}),

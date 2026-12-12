@@ -8,8 +8,8 @@ import { AcpClient } from './acp.mjs';
 import { AcpSessionPool } from './acp-pool.mjs';
 import { initializeParams } from './identity.mjs';
 import { providers, providerList } from './providers.mjs';
-import { acquireDsh } from './dsh.mjs';
-import { configureSession, sessionDefaults, needsModelSelection } from './session-config.mjs';
+import { acquireDsh, installedWorkModes } from './dsh.mjs';
+import { configureSession, nextConfiguration, sessionDefaults, needsModelSelection, sessionSettings, validateConfiguration } from './session-config.mjs';
 import { stateRoot } from './paths.mjs';
 import { SessionStore, applySessionEvent } from './session-store.mjs';
 import { restoreSession, sessionParams } from './session-recovery.mjs';
@@ -17,7 +17,7 @@ import { archiveSession } from './session-archive.mjs';
 import { panelSync } from './panel-sync.mjs';
 import { searchHistory, exportHistory } from './panel-history.mjs';
 import { panelDetail } from './panel-detail.mjs';
-import { createSessionWorktree } from './worktree.mjs';
+import { createSessionWorktree, sessionDirectory } from './worktree.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const fixture = path.join(stateRoot, 'work/fixture');
@@ -85,8 +85,8 @@ function materialize(id) {
     if (archives.size > 4) {
         const [key, old] = archives.entries().next().value;
         archives.delete(key);
-        const { name, owner, provider, sessionId, cwd, worktree, archive, pinned, preparation } = old;
-        agents.set(key, { id: key, name, owner, provider, sessionId, cwd, worktree, archive, pinned, preparation, status: 'closed', savedCursor: old.events.length });
+        const { name, owner, origin, provider, sessionId, cwd, worktree, archive, pinned, preparation } = old;
+        agents.set(key, { id: key, name, owner, origin, provider, sessionId, cwd, worktree, archive, pinned, preparation, status: 'closed', savedCursor: old.events.length });
     }
     return agent;
 }
@@ -140,14 +140,14 @@ function snapshot(agent, after = 0, limit) {
     const total = agent.events.length;
     after = Number.isInteger(after) ? Math.min(total, Math.max(0, after)) : 0;
     const end = Number.isInteger(limit) ? Math.min(total, after + Math.max(1, Math.min(500, limit))) : total;
-    return { pinned: agent.pinned, preparation: agent.preparation, id: agent.id, name: agent.name, provider: agent.provider || 'agy', owner: agent.owner, status: agent.status, sessionId: agent.sessionId,
-        cwd: agent.cwd, worktree: agent.worktree, archive: agent.archive, info: agent.info, configOptions: agent.configOptions, result: agent.result, recovery: agent.recovery,
-        availableCommands: agent.availableCommands || [], contextUsage: agent.contextUsage,
+    return { pinned: agent.pinned, preparation: agent.preparation, id: agent.id, name: agent.name, provider: agent.provider || 'agy', owner: agent.owner, origin: agent.origin, status: agent.status, sessionId: agent.sessionId,
+        cwd: agent.cwd, worktree: agent.worktree, ...sessionSettings(agent), archive: agent.archive, info: agent.info, configOptions: agent.configOptions, result: agent.result, recovery: agent.recovery,
+        pendingConfiguration: agent.pendingConfiguration, availableCommands: agent.availableCommands || [], contextUsage: agent.contextUsage,
         pendingPermissions: agent.client?.permissionSnapshots() || [],
         error: agent.error, events: agent.events.slice(after, end), cursor: end, sourceCursor: total, hasMore: end < total };
 }
 
-async function createClient(agent, replaying = false) {
+async function createClient(agent, replaying = false, launch = agent.dshLaunch) {
     const provider = providers[agent.provider];
     if (!provider) throw new Error('Unknown saved ACP provider');
     if (!provider.command) throw new Error('Antigravity CLI was not found. Install agy.exe or configure AGY_BIN / install.ps1 -AgyBin. Claude Code can be used independently.');
@@ -202,17 +202,69 @@ async function createClient(agent, replaying = false) {
     const pool = pools[agent.provider];
     const handlers = { onEvent, onPermission, onDisconnect };
     const client = agent.provider === 'dsh'
-        ? await acquireDsh(provider, fixture, handlers, pools)
+        ? await acquireDsh(provider, agent.cwd, handlers, pools, launch)
         : pool ? pool.acquire(handlers)
         : new AcpClient(provider.command, agent.cwd, onEvent, { ...provider, onPermission });
     client.replaying = replaying;
     return client;
 }
 
-async function invoke(name, args = {}, signal) {
+async function applyConfiguration(agent, requested) {
+    const previous = agent.status;
+    agent.status = 'configuring';
+    let confirmed = false;
+    try {
+        await configureSession(agent, requested);
+        if (agent.status !== 'configuring') throw new Error(agent.error || 'Session disconnected during configuration');
+        confirmed = true;
+    } finally {
+        if (agent.status === 'configuring') {
+            agent.status = previous;
+            record(agent, 'bridge/configured', { configOptions: agent.configOptions, confirmed });
+        }
+    }
+}
+
+// ACP only advertises a model-dependent catalog after session/new. Keep
+// these short-lived probes out of the registry, journal and worktree manager.
+async function panelCatalog(args) {
+    const provider = args.provider;
+    if (typeof provider !== 'string' || !Object.hasOwn(providers, provider)) throw new Error('当前安装未配置所选 Harness');
+    const probe = { provider, cwd: fixture, status: 'starting', preparation: true };
+    try {
+        probe.client = await createClient(probe, true);
+        await probe.client.request('initialize', initializeParams());
+        const session = await probe.client.request('session/new', sessionParams(probe), 60000);
+        probe.sessionId = session.sessionId;
+        probe.configOptions = session.configOptions;
+        await configureSession(probe, sessionDefaults(providers[provider], { model: args.model }));
+        return { provider, configOptions: probe.configOptions, workModes: provider === 'dsh' ? installedWorkModes(providers.dsh.root) : undefined };
+    } finally {
+        await probe.client?.stop();
+    }
+}
+
+async function panelAction(args, signal) {
+    if (args.action === 'catalog') return panelCatalog(args);
+    if (args.action === 'create') {
+        if (typeof args.prompt !== 'string' || !args.prompt.trim() || !args.provider) throw new Error('请填写任务并选择 Harness');
+        const name = args.prompt.trim().split(/\r?\n/)[0].slice(0, 80);
+        return invoke('agent_spawn', { ...args, name, preparation: false }, signal, true);
+    }
+    if (!['configure', 'send', 'cancel', 'approve', 'close'].includes(args.action)) throw new Error('Unknown panel action');
+    if (agents.get(args.id)?.origin === 'codex') throw new Error('由 Codex 主代理管理，当前会话只读');
+    return invoke('agent_' + args.action, args, signal);
+}
+
+async function invoke(name, args = {}, signal, manual = false) {
     if (args.id) materialize(args.id);
     if (signal?.aborted) throw signal.reason;
-    if (name === 'panel_sync') return panelSync(agents, args);
+    if (name === 'panel_action') return panelAction(args, signal);
+    if (name === 'panel_sync') {
+        const result = panelSync(agents, args);
+        if (!args.revision) result.defaultCwd = fixture;
+        return result;
+    }
     if (name === 'agent_list' || name === 'open_panel') {
         const list = [...agents.values()].map(agent => {
             if (name === 'agent_list' && args.detailed) {
@@ -220,18 +272,21 @@ async function invoke(name, args = {}, signal) {
                 return { ...snapshot(full, full.events.length), events: undefined };
             }
             const { id, name: label, owner, status, provider, pinned, preparation } = agent;
-            return { id, name: label, owner, status, provider: provider || 'agy', pinned, preparation,
+            return { id, name: label, owner, origin: agent.origin, status, provider: provider || 'agy', pinned, preparation,
                 cursor: agent.savedCursor ?? agent.events.length, pendingCount: agent.client?.permissionSnapshots().length ?? 0 };
         });
         return { providers: providerList(), agents: list };
     }
     if (name === 'agent_spawn') {
-        const providerId = args.provider || 'agy';
+        const providerId = args.provider === undefined ? 'agy' : args.provider;
         const provider = providers[providerId];
         if (providerId === 'dsh' && !provider) throw new Error('DSH 未配置，请在 Agent Dock 安装目录下安装独立的 DSH 运行时并配置原生 ACP profile');
-        if (!Object.hasOwn(providers, providerId)) throw new Error('Unknown ACP provider');
+        if (typeof providerId !== 'string' || !Object.hasOwn(providers, providerId)) throw new Error('Unknown ACP provider');
+        validateConfiguration(providerId, args, true);
         if (!provider.command) throw new Error('Antigravity CLI was not found. Run install.ps1 -CheckOnly for setup instructions, or select Claude Code.');
         const agent = { id: randomUUID(), preparation: args.preparation === true, name: args.name || `${provider.name} 子代理`, provider: providerId, owner: args.owner || 'agent-dock', cwd: fixture, status: 'starting', events: [] };
+        agent.origin = manual ? 'manual' : 'codex';
+        if (args.cwd !== undefined) agent.cwd = await sessionDirectory(args.cwd);
         if (args.worktreeRepo !== undefined) {
             agent.worktree = await createSessionWorktree(stateRoot, args.worktreeRepo, agent.id);
             agent.cwd = agent.worktree.path;
@@ -239,25 +294,45 @@ async function invoke(name, args = {}, signal) {
         // Preserve the requested model even if the process dies between session/new
         // (provider defaults) and configuration confirmation.
         const requested = sessionDefaults(provider, args);
+        let launch;
+        if (providerId === 'dsh' && (args.workMode !== undefined || args.permissionMode !== undefined)) {
+            launch = { workMode: args.workMode, permissionMode: args.permissionMode };
+            delete requested.permissionMode;
+        }
         agent.recovery = { phase: 'creating', previousStatus: 'idle', requested };
-        agents.set(agent.id, agent);
-        store.checkpoint(agent);
+        if (!manual) {
+            agents.set(agent.id, agent);
+            store.checkpoint(agent);
+        }
         try {
-            agent.client = await createClient(agent);
+            agent.client = await createClient(agent, manual, launch);
             agent.info = await agent.client.request('initialize', initializeParams());
             const session = await agent.client.request('session/new', sessionParams(agent), 60000);
             agent.sessionId = session.sessionId;
+            if (launch) agent.dshLaunch = session.dshLaunch;
             agent.configOptions = session.configOptions;
-            store.checkpoint(agent);
+            if (!manual) store.checkpoint(agent);
             await configureSession(agent, requested);
+            if (manual) {
+                if (signal?.aborted) throw signal.reason;
+                checkPrompt(agent, args.prompt);
+                store.checkpoint(agent);
+                agents.set(agent.id, agent);
+                agent.client.replaying = false;
+            }
             agent.status = 'idle';
             agent.recovery = undefined;
             record(agent, 'bridge/session_ready', { sessionId: agent.sessionId, configOptions: agent.configOptions });
+            if (manual) return invoke('agent_send', { id: agent.id, prompt: args.prompt }, signal);
             return snapshot(agent);
         } catch (error) {
             agent.status = 'error';
             agent.error = error.message;
             await agent.client?.stop();
+            if (manual && !agents.has(agent.id)) {
+                if (agent.worktree) throw new Error(`${error.message}；worktree 已保留：${agent.cwd}`, { cause: error });
+                throw error;
+            }
             record(agent, 'bridge/error', { message: error.message });
             // A failed picker probe has no handle in the panel to dismiss it.
             // Keep its diagnostic in the preparation archive, never retry it as a chat.
@@ -272,6 +347,7 @@ async function invoke(name, args = {}, signal) {
     const agent = agents.get(args.id);
     if (!agent) throw new Error('Unknown agent id');
     if (name === 'panel_manage') {
+        if (agent.origin === 'codex') throw new Error('由 Codex 主代理管理，当前会话只读');
         const changes = {};
         if (typeof args.name === 'string') {
             if (!args.name.trim() || args.name.trim().length > 100) throw new Error('会话名应为 1 至 100 个字符');
@@ -291,15 +367,13 @@ async function invoke(name, args = {}, signal) {
     if (name === 'panel_detail') return panelDetail(agent, args);
     if (name === 'agent_get') return snapshot(agent, args.after || 0, args.limit);
     if (name === 'agent_configure') {
-        if (!['idle', 'completed', 'cancelled'].includes(agent.status)) throw new Error(`Cannot configure in state ${agent.status}`);
-        const previous = agent.status;
-        agent.status = 'configuring';
-        try { await configureSession(agent, args); }
-        finally {
-            if (agent.status === 'configuring') {
-                agent.status = previous;
-                record(agent, 'bridge/configured', { configOptions: agent.configOptions });
-            }
+        if (['running', 'blocked'].includes(agent.status)) {
+            const pendingConfiguration = nextConfiguration(agent, args);
+            record(agent, 'bridge/configuration_pending', { pendingConfiguration });
+        } else {
+            if (!['idle', 'completed', 'cancelled'].includes(agent.status)) throw new Error(`Cannot configure in state ${agent.status}`);
+            const requested = agent.pendingConfiguration ? nextConfiguration(agent, args) : args;
+            await applyConfiguration(agent, requested ?? {});
         }
         return snapshot(agent, agent.events.length);
     }
@@ -315,11 +389,14 @@ async function invoke(name, args = {}, signal) {
     if (name === 'agent_send') {
         if (agent.preparation && needsModelSelection(agent)) throw new Error('请先选择当前可用的模型');
         if (!['idle', 'completed', 'cancelled'].includes(agent.status)) throw new Error(`Cannot prompt in state ${agent.status}`);
-        if (typeof args.prompt !== 'string' || !args.prompt.trim()) throw new Error('A nonempty prompt is required');
-        // Do not send an unsupported UI slash command to the model as an ordinary paid prompt.
-        const command = args.prompt.trim().match(/^\/(usage|context)\b/)?.[1];
-        if (command && !agent.availableCommands?.some((item) => item.name === command)) throw new Error(`ACP agent does not advertise /${command}`);
-        record(agent, 'bridge/prompt', { text: args.prompt }, { status: 'running', result: undefined });
+        checkPrompt(agent, args.prompt);
+        if (agent.pendingConfiguration) await applyConfiguration(agent, agent.pendingConfiguration);
+        const settings = sessionSettings(agent);
+        const model = agent.configOptions?.find(item => item.category === 'model' || item.id === 'model');
+        const selected = model?.options?.find(item => item.value === model.currentValue);
+        if (selected?.name) settings.modelName = selected.name;
+        if (selected?.group) settings.providerName = selected.group;
+        record(agent, 'bridge/prompt', { text: args.prompt, settings }, { status: 'running', result: undefined });
         const client = agent.client;
         client.request('session/prompt', { sessionId: agent.sessionId, prompt: [{ type: 'text', text: args.prompt }] }, 600000).then((result) => {
             if (client.failure && agent.status === 'error') return;
@@ -351,6 +428,13 @@ async function invoke(name, args = {}, signal) {
         return snapshot(agent, agent.events.length);
     }
     throw new Error('Unknown tool');
+}
+
+function checkPrompt(agent, prompt) {
+    if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('A nonempty prompt is required');
+    // Never send an unsupported UI slash command as an ordinary paid prompt.
+    const command = prompt.trim().match(/^\/(usage|context)\b/)?.[1];
+    if (command && !agent.availableCommands?.some(item => item.name === command)) throw new Error(`ACP agent does not advertise /${command}`);
 }
 
 const recovering = [...agents.values()].filter((agent) => agent.status !== 'closed' && (agent.status !== 'error' || agent.recovery));
@@ -418,7 +502,7 @@ const server = createServer(async function handleRequest(req, res) {
 });
 server.listen(0, '127.0.0.1', async function ready() {
     const url = `http://127.0.0.1:${server.address().port}`;
-    await writeFile(path.join(stateRoot, '.local.json'), JSON.stringify({ url, token, pid: process.pid, managed: Boolean(leases) }, null, 4));
+    await writeFile(path.join(stateRoot, '.local.json'), JSON.stringify({ url, token, pid: process.pid, managed: Boolean(leases), sessionConfig: true }, null, 4));
     // Startup gets a longer window for the first host to attach. The short
     // disconnect grace lets MCP reconnect without interrupting other chats.
     if (leases && !leases.size) idleShutdown ??= setTimeout(shutdown, 30000);

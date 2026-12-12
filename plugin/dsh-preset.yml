@@ -1,0 +1,35 @@
+# The ACP bundle installs its tools globally. Hand those rows to the native
+# per-agent preset, as dsh-web-app does, without booting any web transport.
+- { id: tool-plugin-manager, disabled: true }
+- { id: tool-bash, disabled: true }
+- { id: tool-pwsh, disabled: true }
+- { id: tool-jobs, disabled: true }
+- { id: tool-fs, disabled: true }
+- { id: tool-fs-search, disabled: true }
+- { id: skill-filesystem, disabled: true }
+- { id: tool-skill, disabled: true }
+- { id: command-goal, disabled: true }
+- { id: tool-goal, disabled: true }
+- { id: plan-mode, disabled: true }
+- { id: compaction-basic, disabled: true }
+- { id: command-compact, disabled: true }
+- { id: tool-result-pruner, disabled: true }
+- { id: tool-subagent-control, disabled: true }
+- { id: tool-subagent, disabled: true }
+- { id: tool-subagent-fork, disabled: true }
+- { id: workflow-ptc, disabled: true }
+- { id: tool-workflow, disabled: true }
+- { id: agent-instructions, disabled: true }
+- { id: tool-todo, disabled: true }
+- { id: tool-web, disabled: true }
+- insert:
+    - id: agent-preset-registry
+      name: '@deepseek-ai/dsh-agent-preset-registry'
+      config:
+        default: !!js process.env.AGENT_DOCK_DSH_WORK_MODE
+    - id: cordis-host-runner
+      name: '@deepseek-ai/dsh-cordis-host-runner'
+      disabled: !!js process.env.AGENT_DOCK_DSH_WORK_MODE !== 'cordis'
+    - id: cordis-inspect-providers
+      name: '@deepseek-ai/dsh-tool-cordis/host'
+      disabled: !!js process.env.AGENT_DOCK_DSH_WORK_MODE !== 'cordis'

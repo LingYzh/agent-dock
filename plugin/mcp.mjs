@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { ensureService } from './ensure-service.mjs';
 import { stateRoot } from './paths.mjs';
-import { claudeModes } from './session-config.mjs';
+import { agyModes, claudeModes, dshModes, dshWorkModes } from './session-config.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const { version } = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
@@ -21,22 +21,35 @@ const uiMetadata = {
     'openai/ui': { entrypoints: [{ type: 'thread' }, { type: 'global' }], preferredModelDisplayMode: 'fullscreen' },
     'openai/outputTemplate': uri
 };
+const liveModes = [...new Set([...claudeModes, ...agyModes])];
 const configProperties = {
     model: { type: 'string', minLength: 1, description: 'Exact model ID; ACP must confirm it. No silent fallback.' },
-    thoughtLevel: { type: 'string', minLength: 1, description: 'Reasoning effort value from configOptions category thought_level (e.g. low, medium, high). Actual supported values depend on the agent/model; no silent fallback.' },
-    permissionMode: { type: 'string', enum: claudeModes, description: 'Omit on spawn to use the installation preference or provider setting. Explicit default selects manual review. Claude Code also supports auto, acceptEdits and bypassPermissions when offered. Bypass skips normal tool approvals and can execute commands. The bridge never answers permission requests automatically.' }
+    modelProvider: { type: 'string', minLength: 1, description: 'DSH only. Pair with model. Use the modelProvider ID in the live model options, not its display label. Alternatively send the complete selector as model.' },
+    thoughtLevel: { type: 'string', description: 'Exact reasoning selector from thought_level. DSH accepts the empty string for provider default when offered. Omit to keep the current setting.' },
+    permissionMode: { type: 'string', enum: liveModes, description: 'AGY: default, plan, accept-edits. Claude: default, plan, auto, acceptEdits, bypassPermissions. Only when offered. Bypass skips normal approvals and can execute commands. The bridge never answers permission requests automatically.' }
 };
 const limit = { type: 'integer', minimum: 1, maximum: 500 };
 const definitions = [
     ['panel_manage', 'Rename, pin or confirm an Agent Dock session. UI only.', { id: { type: 'string' }, name: { type: 'string', maxLength: 100 }, pinned: { type: 'boolean' }, confirm: { type: 'boolean' } }],
     ['panel_search', 'Search conversation text including tools. UI only.', { id: { type: 'string' }, query: { type: 'string', minLength: 1, maxLength: 256 }, before: { type: 'integer', minimum: 1 } }],
     ['panel_export', 'Save a Markdown transcript in the local Agent Dock export directory. UI only.', { id: { type: 'string' } }],
-    ['panel_sync', 'Incremental read-only panel synchronization. UI only.', { id: { type: 'string' }, after: { type: 'integer', minimum: 0 }, before: { type: 'integer', minimum: 1 }, from: { type: 'integer', minimum: 0 }, stable: { type: 'boolean' }, recent: { type: 'boolean' }, compact: { type: 'boolean' }, status: { type: 'string' }, revision: { type: 'string' } }],
+    ['panel_sync', 'Incremental read-only panel synchronization. UI only.', { id: { type: 'string' }, after: { type: 'integer', minimum: 0 }, before: { type: 'integer', minimum: 1 }, from: { type: 'integer', minimum: 0 }, stable: { type: 'boolean' }, choices: { type: 'boolean' }, recent: { type: 'boolean' }, compact: { type: 'boolean' }, status: { type: 'string' }, revision: { type: 'string' } }],
     ['panel_detail', 'Read one page of an event or tool output. UI only.', { id: { type: 'string' }, seq: { type: 'integer', minimum: 1 }, source: { type: 'string', enum: ['event', 'text', 'rawOutput', 'content'] }, offset: { type: 'integer', minimum: 0 } }],
-    ['open_panel', 'Open Agent Dock to view and control shared local ACP subagents.', {}],
+    ['open_panel', 'Open Agent Dock. Supply the current chat working directory as cwd for new manual sessions in this sidebar.', { cwd: { type: 'string', minLength: 1 } }],
     ['agent_list', 'List persistent local ACP subagents shared across chats connected to this Agent Dock installation. On restart, saved sessions load through ACP and confirm model/effort before accepting input. Interrupted turns are not replayed; failed loads preserve history in error state. owner is a label, not access control. Use detailed for configuration and approvals.', { detailed: { type: 'boolean' } }],
-    ['agent_spawn', 'Create an ACP session with independently selected provider, model and thoughtLevel. DSH uses its own ACP profile and native providers. Use an advertised model selector from agent_get, or a unique model ID. Defaults to the shared local working directory; an explicit worktreeRepo creates a branch and separate checkout from the repository HEAD.', { preparation: { type: 'boolean' }, name: { type: 'string' }, owner: { type: 'string' }, provider: { type: 'string', enum: ['agy', 'claude', 'dsh'] }, worktreeRepo: { type: 'string', description: 'Opt-in absolute local Git repository path. Omit to use the default directory.' }, ...configProperties }],
-    ['agent_configure', 'Change model, thoughtLevel or permissionMode on an idle session. Applies model first, then checks its updated reasoning options. Earlier confirmed changes can remain if a later option fails; read agent_get after an error.', { id: { type: 'string' }, ...configProperties }],
+    ['agent_spawn', 'Create a local ACP session. Pass the parent chat working directory as cwd when available. Harness, directory, DSH permission and DSH work mode are fixed at creation. Omitting settings preserves installation/provider defaults.', {
+        preparation: { type: 'boolean' }, name: { type: 'string' }, owner: { type: 'string' },
+        provider: { type: 'string', enum: ['agy', 'claude', 'dsh'], description: 'Harness, defaults to agy.' },
+        cwd: { type: 'string', minLength: 1, description: 'Existing absolute local directory. Omit both directory options for the shared Agent Dock workspace.' },
+        worktreeRepo: { type: 'string', minLength: 1, description: 'Instead of cwd, create a separate Git branch and worktree from HEAD of this absolute local repository.' },
+        ...configProperties,
+        permissionMode: { type: 'string', enum: [...liveModes, ...dshModes], description: configProperties.permissionMode.description + ' DSH: read-only, workspace-write or danger-full-access (unrestricted, no approval). Use elevated modes only with explicit authorization.' },
+        workMode: { type: 'string', enum: dshWorkModes, description: 'DSH native preset: standard, minimal, ptc, or cordis for DSH plugin development. Omit to keep the native ACP tool set.' }
+    }],
+    ['agent_configure', 'Change model, DSH modelProvider, thoughtLevel or AGY/Claude permissionMode. During an active turn, changes merge into pendingConfiguration for confirmation before the next send. Otherwise apply immediately, model first. Earlier confirmed changes can remain if a later option fails; read agent_get after an error.', {
+        id: { type: 'string' }, ...configProperties,
+        clearPending: { type: 'boolean', description: 'Discard queued changes before applying any supplied options. Does not undo confirmed settings.' }
+    }],
     ['agent_approve', 'Answer one pending ACP permission request. Inspect pendingPermissions in agent_get: tool input, locations, content and offered options. Select only an offered optionId within user-authorized scope; never automatically grant persistent permission. Omit optionId to cancel the request. Stale or invalid choices fail.', { id: { type: 'string' }, requestId: { type: 'string' }, optionId: { type: 'string' } }],
     ['agent_get', 'Get ACP agent status and streamed events after a cursor. Supply limit to page results.', { limit, id: { type: 'string' }, after: { type: 'integer', minimum: 0 } }],
     ['agent_send', 'Send a prompt asynchronously to an idle ACP session.', { id: { type: 'string' }, prompt: { type: 'string' } }],
@@ -44,11 +57,28 @@ const definitions = [
     ['agent_cancel', 'Cancel the active ACP turn.', { id: { type: 'string' } }],
     ['agent_close', 'Archive an inactive ACP session and report local save, ACP close and process cleanup.', { id: { type: 'string' } }]
 ];
+const propertiesOf = name => definitions.find(row => row[0] === name)[2];
+definitions.push(['panel_action', 'Load a live picker catalog, start a manual conversation or act on a manual session. UI only.', {
+    ...propertiesOf('agent_spawn'), ...propertiesOf('agent_approve'), prompt: { type: 'string' }, clearPending: { type: 'boolean' },
+    action: { type: 'string', enum: ['catalog', 'create', 'configure', 'send', 'cancel', 'approve', 'close'] }
+}]);
+const agentWrites = new Set(['agent_spawn', 'agent_configure', 'agent_send', 'agent_approve', 'agent_cancel', 'agent_close']);
 const server = new Server({ name: 'agent-dock', title: 'Agent Dock', version, icons }, { capabilities: { tools: {}, resources: {} } });
 const panelTools = definitions.map(([name]) => name).filter(name => name.startsWith('panel_'));
 const readOnly = new Set(['panel_sync', 'panel_detail', 'panel_search', 'open_panel', 'agent_list', 'agent_get', 'agent_wait']);
 const hostLifetime = new AbortController();
 let bridgeLease;
+let workspaceRoot;
+
+// Roots are scoped to the connected client. Never infer a chat's workspace
+// from the bridge process directory or a different chat's last session.
+async function clientDirectory() {
+    if (!server.getClientCapabilities()?.roots) return;
+    try {
+        const { roots } = await server.listRoots({}, { timeout: 2000 });
+        if (roots.length === 1 && roots[0].uri.startsWith('file:///')) return fileURLToPath(roots[0].uri);
+    } catch { /* Some hosts advertise roots before the workspace is available. */ }
+}
 
 function attachBridge(local) {
     // Existing bridges keep working across an upgrade; they have no lease route.
@@ -56,7 +86,7 @@ function attachBridge(local) {
     if (hostLifetime.signal.aborted) throw new Error('MCP host disconnected');
     if (bridgeLease?.url === local.url && bridgeLease.token === local.token) return bridgeLease.ready;
     bridgeLease?.request.destroy();
-    const lease = { url: local.url, token: local.token };
+    const lease = { url: local.url, token: local.token, sessionConfig: local.sessionConfig };
     bridgeLease = lease;
     // A held loopback socket disappears even when the MCP process is killed.
     // Unlike UI polling, it stays attached when the panel is hidden.
@@ -95,9 +125,9 @@ server.setRequestHandler(ListToolsRequestSchema, async function listTools() {
     return { tools: definitions.map(([name, description, properties]) => ({
         name, description,
         ...(name === 'open_panel' ? { title: 'Agent Dock', icons } : {}),
-        inputSchema: { type: 'object', properties, additionalProperties: false, required: name === 'panel_sync' ? [] : name === 'panel_search' ? ['id', 'query'] : name === 'panel_detail' ? ['id', 'seq', 'source'] : name === 'agent_send' ? ['id', 'prompt'] : name === 'agent_approve' ? ['id', 'requestId'] : 'id' in properties ? ['id'] : [] },
+        inputSchema: { type: 'object', properties, additionalProperties: false, required: name === 'panel_action' ? ['action'] : name === 'panel_sync' ? [] : name === 'panel_search' ? ['id', 'query'] : name === 'panel_detail' ? ['id', 'seq', 'source'] : name === 'agent_send' ? ['id', 'prompt'] : name === 'agent_approve' ? ['id', 'requestId'] : 'id' in properties ? ['id'] : [] },
         annotations: { readOnlyHint: readOnly.has(name), openWorldHint: true },
-        _meta: name === 'open_panel' ? uiMetadata : { ui: { visibility: panelTools.includes(name) ? ['app'] : ['model', 'app'] } }
+        _meta: name === 'open_panel' ? uiMetadata : { ui: { visibility: panelTools.includes(name) ? ['app'] : agentWrites.has(name) ? ['model'] : ['model', 'app'] } }
     })) };
 });
 server.setRequestHandler(ListResourcesRequestSchema, async function listResources() {
@@ -118,7 +148,12 @@ server.setRequestHandler(CallToolRequestSchema, async function callTool(request,
         const local = bridgeLease || await ensureService();
         if (local.ready) await local.ready;
         else await attachBridge(local);
-        const signals = [hostLifetime.signal, AbortSignal.timeout(70000)];
+        const args = request.params.arguments || {};
+        if (['agent_spawn', 'agent_configure'].includes(request.params.name) && !local.sessionConfig &&
+            (['cwd', 'workMode', 'modelProvider', 'clearPending'].some(key => args[key] !== undefined) || dshModes.includes(args.permissionMode) || args.permissionMode === 'accept-edits')) {
+            throw new Error('当前桥接服务尚不支持这些会话参数，请在任务结束后重启 Agent Dock 服务');
+        }
+        const signals = [hostLifetime.signal, AbortSignal.timeout(request.params.name === 'panel_action' ? 120000 : 70000)];
         if (readOnly.has(request.params.name)) signals.push(extra.signal);
         const response = await fetch(local.url + '/tool', {
             method: 'POST', headers: { Authorization: `Bearer ${local.token}`, 'Content-Type': 'application/json' },
@@ -127,6 +162,11 @@ server.setRequestHandler(CallToolRequestSchema, async function callTool(request,
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
+        if (request.params.name === 'panel_sync' && !args.revision) {
+            workspaceRoot ??= clientDirectory();
+            data.ownerCwd = await workspaceRoot;
+        }
+        if (request.params.name === 'open_panel' && typeof args.cwd === 'string') data.cwd = args.cwd;
         return { content: [{ type: 'text', text: request.params.name === 'open_panel' ? 'Agent Dock' : panelTools.includes(request.params.name) ? 'Panel data returned.' : JSON.stringify(data) }], structuredContent: data };
     } catch (error) {
         return { isError: true, content: [{ type: 'text', text: error.message }] };

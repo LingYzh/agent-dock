@@ -103,6 +103,21 @@ appendLive('session/update', { update: { sessionUpdate: 'agent_message_chunk', c
 assert.deepEqual(appendLive('bridge/turn_end', { stopReason: 'end_turn' }).reports.context.contextEstimate, { used: 24, size: 100 });
 
 const large = transcript('large', 40, 6000);
+const measured = transcript('timed', 0);
+registry.set(measured.id, measured);
+function timed(method, params, offset) {
+    const seq = measured.events.length + 1;
+    measured.events.push({ seq, at: new Date(offset).toISOString(), method, params });
+    return panelSync(registry, { id: measured.id, after: seq - 1, recent: true, compact: true }).agent.usage;
+}
+timed('bridge/prompt', { text: 'first' }, 0);
+assert.equal(timed('session/update', { update: { sessionUpdate: 'agent_thought_chunk', content: { text: 'thinking' } } }, 100).timing.seconds, undefined);
+const firstText = timed('session/update', { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'a' } } }, 250);
+assert.equal(firstText.timing.seconds, 0.25);
+assert.equal(timed('session/update', { update: { sessionUpdate: 'agent_message_chunk', content: { text: 'b' } } }, 500), firstText);
+assert.equal(timed('bridge/turn_end', { usage: { outputTokens: 45 } }, 1500).timing.tps, 30);
+assert.equal(timed('bridge/prompt', { text: 'second' }, 2000).timing.seconds, undefined);
+assert.equal(timed('bridge/turn_end', {}, 2500).timing.tps, undefined);
 registry.set(large.id, large);
 const byteLimited = panelSync(registry, { id: large.id, after: 0, recent: true }).agent;
 assert.equal(byteLimited.cursor, large.events.length);

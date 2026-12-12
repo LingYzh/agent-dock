@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { divisionStyles } from './stylesheet.mjs';
+import { divisionPreviewStyles } from './stylesheet.mjs';
 
 const fromPlugin = createRequire(new URL('../../plugin/package.json', import.meta.url));
 const { marked } = await import(pathToFileURL(fromPlugin.resolve('marked')));
@@ -11,7 +11,7 @@ const [markdown, example] = await Promise.all(['README.md', 'examples.html'].map
     readFile(new URL(name, import.meta.url), 'utf8')
 ));
 
-const style = await divisionStyles();
+const style = await divisionPreviewStyles();
 
 const titles = [];
 let contents = marked(markdown).replace(/<h1>.*?<\/h1>/, '')
@@ -137,6 +137,7 @@ const reader = `
 const html = example.replace(specimen, '').replace('UI · 交互样例', 'UI · 前端设计指南')
     .replace('UI 交互样例', 'UI 前端设计指南')
     .replace('<body class="dv-ui">', '<body class="dv-ui" id="top">')
+    .replace('<link rel="stylesheet" href="solid-button.css">', '')
     .replace('<link rel="stylesheet" href="division.css">', () => '<style>\n' + style + '\n' + paper + '    </style>')
     .replace('    </main>', () => layout + '\n    </main>')
     .replace('    </script>', () => reader + '    </script>');

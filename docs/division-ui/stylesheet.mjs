@@ -12,3 +12,9 @@ export async function divisionStyles() {
     }
     return style;
 }
+
+// Preview shared components in the handbook and composer before panel adoption.
+export async function divisionPreviewStyles() {
+    const sheets = await Promise.all([divisionStyles(), readFile(new URL('solid-button.css', import.meta.url), 'utf8')]);
+    return sheets.join('\n');
+}

@@ -14,7 +14,7 @@ export class AcpSessionPool {
         host.transport = new AcpClient(this.provider.command, this.cwd, function onEvent(method, params) {
             const member = host.bySession.get(params?.sessionId);
             if (member && !member.closing) member.handlers.onEvent(method, params);
-            else if (!member && params?.sessionId && method === 'session/update' && host.creating?.length < 128) {
+            else if (!member && params?.sessionId && (method === 'session/update' || method === 'dock/dsh_launch') && host.creating?.length < 128) {
                 // A provider can emit initial updates before returning the ID.
                 host.creating.push({ method, params });
             }

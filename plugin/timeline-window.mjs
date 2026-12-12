@@ -81,7 +81,7 @@ export function createTimelineWindow(container, renderRow, rememberRow, { onOlde
             let element = mounted.get(row.key);
             if (!element) {
                 element = document.createElement('div');
-                element.className = 'timeline-row';
+                element.className = row.type === 'thought' ? 'timeline-row thought-row' : 'timeline-row';
                 element.dataset.rowKey = row.key;
                 element.append(renderRow(row));
                 const next = [...layer.children].find((child) => indexByKey.get(child.dataset.rowKey) > index);

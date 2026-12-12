@@ -75,18 +75,25 @@ export function usageSummary(agent, memo = {}) {
     const events = agent.events || [];
     const reports = { ...memo.reports };
     const session = { turns: 0, cacheInputComplete: true, ...memo.session };
-    let { turn, turnAt, command, text = '' } = memo;
+    let { turn, turnAt, command, text = '', timing } = memo;
     for (let index = memo.cursor || 0; index < events.length; index++) {
         const event = events[index];
         const update = event.params?.update;
         if (update?.sessionUpdate === 'usage_update') {
             memo.context = update;
+            if (timing) timing.currentContext = true;
             if (update.cost) memo.cost = update.cost;
         }
         if (update?.sessionUpdate === 'available_commands_update') memo.commands = update.availableCommands;
         if (event.method === 'bridge/prompt') {
             command = event.params?.text?.trim().match(/^\/(usage|context)$/)?.[1];
+            if (!command) timing = event.at ? { start: Date.parse(event.at) } : undefined;
             text = '';
+        }
+        if (!command && timing && !timing.done && timing.seconds === undefined &&
+            update?.sessionUpdate === 'agent_message_chunk' && update.content?.text) {
+            const delay = Date.parse(event.at) - timing.start;
+            if (delay >= 0) timing.seconds = delay / 1000;
         }
         if (command && event.params?.update?.sessionUpdate === 'agent_message_chunk') text += event.params.update.content?.text || '';
         if (event.method !== 'bridge/turn_end') continue;
@@ -96,7 +103,14 @@ export function usageSummary(agent, memo = {}) {
             text = '';
             continue;
         }
+        if (timing) {
+            timing.done = true;
+            const elapsed = Date.parse(event.at) - timing.start;
+            const count = event.params?.usage?.outputTokens;
+            if (elapsed > 0 && Number.isFinite(count) && count >= 0) timing.tps = count * 1000 / elapsed;
+        }
         if (!event.params?.usage) {
+            turn = undefined;
             if (agent.provider === 'dsh') session.cacheInputComplete = false;
             continue;
         }
@@ -110,7 +124,7 @@ export function usageSummary(agent, memo = {}) {
         }
     }
     // Keep the running totals independent of the report-only fallback.
-    Object.assign(memo, { cursor: events.length, turn, turnAt, command, text, session: { ...session }, reports });
+    Object.assign(memo, { cursor: events.length, turn, turnAt, command, text, timing, session: { ...session }, reports });
     for (const [key, report] of Object.entries(reports)) reports[key] = { ...report, stale: Boolean(turnAt && report.at && turnAt > report.at) };
     // Local commands may be the only usage source before the first model turn.
     if (!session.turns && reports.usage) {
@@ -122,6 +136,7 @@ export function usageSummary(agent, memo = {}) {
     const commands = agent.availableCommands || memo.commands || [];
     return {
         turn, turnAt, session, reports,
+        ...(timing && { timing: { seconds: timing.seconds, tps: timing.tps, done: Boolean(timing.done), currentContext: Boolean(timing.currentContext) } }),
         context: Number.isFinite(context?.used) && Number.isFinite(context?.size) && context.used >= 0 && context.size > 0 ? { used: context.used, size: context.size } : null,
         cost: context?.cost || memo.cost,
         commands: commands.map((item) => item.name)

@@ -31,6 +31,7 @@
             </div>
             <div class="header-actions">
                 <span class="connection" id="connection">正在连接</span>
+                <button class="icon-button" id="quick-new" title="新建会话" aria-label="新建会话"><i data-lucide="plus"></i></button>
                 <button class="icon-button" id="refresh" aria-label="刷新会话" title="刷新会话"><i data-lucide="refresh-cw"></i></button>
                 <button class="icon-button" id="appearance" aria-label="显示设置" title="显示设置" popovertarget="display-menu"><i data-lucide="sliders-horizontal"></i></button>
                 <div id="display-menu" class="dock-menu dv-stack dv-project" popover="manual" aria-label="显示设置">
@@ -52,8 +53,8 @@
         <main class="workspace">
             <button class="scrim" hidden tabindex="-1" aria-label="收起会话列表"></button>
             <aside class="sidebar dv-glass" id="sidebar">
-                <div class="sidebar-heading"><span>会话列表 <span class="count dv-value" id="count">0</span></span><button id="create" class="dv-button dv-stack dv-primary" aria-label="新建子代理" title="新建子代理"><i data-lucide="plus"></i>新建</button></div>
-                <label class="search-box"><i data-lucide="search"></i><input id="search" type="search" placeholder="搜索子代理" aria-label="搜索子代理"></label>
+                <div class="sidebar-heading"><span>会话列表 <span class="count dv-value" id="count">0</span></span><button id="create" class="dv-button dv-stack dv-primary" aria-label="新建会话" title="新建会话"><i data-lucide="plus"></i></button></div>
+                <label class="search-box"><i data-lucide="search"></i><input id="search" type="search" placeholder="搜索会话" aria-label="搜索会话"></label>
                 <div class="filters" aria-label="会话筛选"><button data-filter="current" aria-pressed="true">会话</button><button data-filter="archive" aria-pressed="false">归档</button><button data-filter="prepared" aria-pressed="false">准备记录</button></div>
                 <nav id="agents" aria-label="子代理列表"></nav>
                 <footer class="sidebar-footer"><i data-lucide="network"></i><span id="session-summary"></span></footer>
@@ -73,7 +74,7 @@
                     <h2 id="welcome-title" class="dv-backed dv-depth dv-project">暂无会话</h2>
                     <p id="welcome-note"></p>
                     <div class="welcome-actions">
-                        <button id="start" class="dv-button dv-stack dv-primary"><i data-lucide="plus"></i>新建子代理</button>
+                        <button id="start" class="dv-button dv-stack dv-primary"><i data-lucide="plus"></i>新建会话</button>
                         <button id="switch-filter" class="dv-button dv-stack"><i data-lucide="archive"></i><span>查看归档</span></button>
                     </div>
                 </div>
@@ -83,13 +84,14 @@
                         <h2 class="dv-depth" id="agent-title">选择一个子代理</h2><p id="agent-meta">查看对话与执行进度</p>
                     </div>
                     <div class="header-actions">
-                        <div id="context-ring" role="img" hidden></div>
-                        <button id="find" class="icon-button" aria-label="搜索会话全文" title="搜索会话全文" disabled><i data-lucide="search"></i></button>
+                        <button id="rename" class="icon-button" title="重命名会话" aria-label="重命名会话" disabled><i data-lucide="pencil"></i></button>
                         <button id="manage" class="icon-button" aria-label="会话操作" title="会话操作" popovertarget="actions" disabled><i data-lucide="ellipsis"></i></button>
                         <div id="actions" class="dock-menu dv-stack dv-project" popover="manual" aria-label="会话操作">
                             <div class="menu-body">
+                                <button id="find" class="dv-row dv-stack" disabled><i data-lucide="search"></i>搜索会话全文</button>
+                                <button data-open-view="usage" class="dv-row dv-stack"><i data-lucide="chart-no-axes-column"></i>用量</button>
+                                <button data-open-view="diagnostics" class="dv-row dv-stack"><i data-lucide="activity"></i>诊断</button>
                                 <button id="pin" class="dv-row dv-stack"><i data-lucide="pin"></i><span>置顶</span></button>
-                                <button id="rename" class="dv-row dv-stack"><i data-lucide="pencil"></i>重命名</button>
                                 <button id="export" class="dv-row dv-stack"><i data-lucide="download"></i>导出 Markdown</button>
                                 <button id="archive" class="dv-row dv-stack" disabled><i data-lucide="archive"></i>归档</button>
                             </div>
@@ -97,7 +99,7 @@
                     </div>
                 </header>
                 <section id="permissions" class="permissions" aria-label="待审批操作" hidden></section>
-                <div id="usage-strip" class="usage-strip dv-glass" aria-label="会话用量概览"></div>
+
                 <div class="detail-tabs">
                     <button data-view="conversation" aria-pressed="true"><i data-lucide="messages-square"></i>对话</button>
                     <button data-view="usage" aria-pressed="false"><i data-lucide="chart-no-axes-column"></i>用量</button>
@@ -108,15 +110,73 @@
                 <div id="usage" class="usage" hidden></div>
                 <div id="diagnostics" class="diagnostics" hidden></div>
                 <p id="closed-hint" class="closed-hint" hidden>会话已关闭，历史记录仍可查看</p>
-                <form id="composer" class="composer dv-glass">
-                    <label class="sr-only" for="prompt">发送后续指令</label>
-                    <textarea id="prompt" rows="2" placeholder="发送后续指令…" disabled></textarea>
-                    <div id="prompt-preview" class="prompt-preview markdown" role="region" aria-label="Markdown 预览" hidden></div>
-                    <div class="composer-footer">
-                        <span id="composer-hint">选择一个可用会话</span>
-                        <div class="composer-actions"><button type="button" id="preview-toggle" class="preview-toggle dv-button dv-stack" aria-pressed="false" aria-controls="prompt-preview" disabled>预览</button><button type="button" id="cancel" class="secondary dv-button dv-stack" hidden>停止</button><button type="submit" id="send" class="primary dv-button dv-primary dv-stack" aria-label="发送" title="发送" disabled><i data-lucide="arrow-up"></i></button></div>
+                <section id="assigned-tools" aria-label="Codex 主代理派工配置与用量（只读）" hidden></section>
+                <div class="launch" hidden>
+                    <div id="intro">
+                        <div class="beacon" aria-hidden="true">
+                                    <svg viewBox="0 0 180 180" fill="none" stroke="currentColor">
+                                        <circle cx="90" cy="90" r="84" stroke-dasharray="1 5" stroke-width="6"/>
+                                        <circle cx="90" cy="90" r="74" opacity=".5"/>
+                                        <circle cx="90" cy="90" r="62" stroke-dasharray="43 8 1 7" opacity=".4"/>
+                                        <path d="M16 90a74 74 0 0 1 118-59M164 90a74 74 0 0 1-41 66" stroke="var(--accent)" stroke-width="3"/>
+                                        <path d="M6 90h26M148 90h26M90 6v26M90 148v26"/>
+                                    </svg>
+                                    <i data-lucide="workflow"></i>
+                                </div>
+                        <h2 class="dv-depth">新会话</h2>
+                        <p><span>首条消息发出后 Harness 固定，</span><span>模型和推理强度随时可调。</span></p>
                     </div>
-                </form>
+                    <form id="composer" class="composer dv-glass">
+                        <label class="sr-only" for="prompt">输入消息</label>
+                        <textarea id="prompt" rows="3" placeholder="输入任务或问题…" disabled></textarea>
+                        <div id="prompt-preview" class="prompt-preview markdown" aria-label="Markdown 预览" hidden></div>
+                        <div class="composer-footer">
+                            <div class="selectors" role="group" aria-label="会话配置">
+                                <button id="harness" type="button" class="choice" aria-haspopup="listbox"></button>
+                                <div class="model-settings" role="group" aria-label="模型和推理强度">
+                                    <button id="model" type="button" class="choice" aria-haspopup="listbox"></button>
+                                    <button id="effort" type="button" class="choice" aria-haspopup="listbox"></button>
+                                </div>
+                            </div>
+                            <div class="turn-stats" role="group" aria-label="本轮性能与上下文占用" hidden>
+                                <span class="metric" title="首字延时 · 从发送到首个回复字的时间">
+                                    <span>首字</span><strong id="latency">—</strong><span>s</span>
+                                </span>
+                                <span class="metric" title="本轮输出 token 数除以发送至完成耗时，含思考和工具等待">
+                                    <strong id="throughput">—</strong><span>TPS</span>
+                                </span>
+                                <button type="button" id="context-toggle" aria-expanded="false" aria-controls="usage-details" aria-label="查看上下文和缓存详情">
+                                    <span id="context-ring" aria-label="上下文占用"></span>
+                                </button>
+                            </div>
+                            <div class="composer-actions">
+                                <button type="button" id="preview-toggle" class="icon-button" aria-label="Markdown 预览" title="Markdown 预览" aria-pressed="false"><i data-lucide="eye"></i></button>
+                                <button type="button" id="cancel" class="dv-button dv-stack" title="停止" aria-label="停止" hidden><i data-lucide="square"></i><span>停止</span></button>
+                                <button type="submit" id="send" class="dv-button dv-primary dv-stack" aria-label="发送" title="发送" disabled><i data-lucide="arrow-up"></i></button>
+                            </div>
+                        </div>
+                    </form>
+                    <div class="underbar">
+                        <button type="button" class="quiet" id="worktree" aria-expanded="false" aria-controls="worktree-settings">
+                            <i data-lucide="folder"></i><span></span><i data-lucide="chevron-down"></i>
+                        </button>
+                        <button type="button" class="quiet" id="mode" aria-haspopup="listbox" hidden></button>
+                        <button type="button" class="quiet" id="preset" aria-haspopup="listbox" hidden></button>
+                        <span class="feedback" role="status"></span>
+                        <button type="button" id="discard-pending" class="quiet" hidden>撤销待生效设置</button>
+                        <button type="button" id="retry-catalog" class="quiet" hidden>重新读取</button>
+                        <span class="keys">Enter 发送 · Shift + Enter 换行</span>
+                    </div>
+                    <div id="worktree-settings" class="dv-surface" hidden>
+                        <div class="directory-heading">
+                            <label for="repo">工作目录</label>
+                            <button type="button" id="follow-owner" class="quiet">恢复所属会话目录</button>
+                        </div>
+                        <input id="repo" placeholder="输入绝对路径" spellcheck="false" autocomplete="off" aria-describedby="workspace-note">
+                        <label><input type="checkbox" id="isolated"> 使用独立 Git worktree</label>
+                        <p id="workspace-note"></p>
+                    </div>
+                </div>
             </section>
         </main>
         <dialog id="rename-dialog" class="session-setup dv-stack dv-project" aria-labelledby="rename-title">
@@ -144,25 +204,28 @@
                 <button id="copy-value-button" class="secondary dv-button dv-stack"><i data-lucide="copy"></i>复制</button>
             </div>
         </dialog>
-        <dialog id="session-setup" class="session-setup dv-stack dv-project" aria-labelledby="setup-title" aria-describedby="setup-description">
-            <div class="dv-dialog-body">
-                <div class="setup-heading"><h2 class="dv-depth" id="setup-title">新建子代理</h2><p id="setup-description">选择 Agent 后，读取可用模型与思考强度。</p></div>
-                <p id="setup-status" class="setup-status" role="status" hidden></p>
-                <p id="setup-error" class="setup-error" role="alert" hidden></p>
-                <div class="setup-fields"></div>
-                <p class="setup-note" id="setup-mode-note" hidden>已启用 Bypass。Claude Code 可直接修改文件和执行命令，操作范围可能超出工作目录。</p>
-                <p class="setup-note">选项由 Agent 提供，切换模型后会自动更新。</p>
-                <div class="setup-worktree">
-                    <label class="dv-row dv-stack"><input type="checkbox" id="setup-isolate"> 使用独立 Git worktree</label>
-                    <div id="setup-worktree-fields" hidden>
-                        <label for="setup-repo">本机 Git 仓库路径</label>
-                        <input id="setup-repo" type="text" placeholder="D:\Projects\my-repo" spellcheck="false" autocomplete="off">
-                        <p class="setup-note">从当前已提交的 HEAD 创建分支。归档后保留目录和分支。</p>
-                    </div>
-                </div>
-                <div class="setup-actions"><button type="button" id="setup-cancel" class="secondary dv-button dv-stack">取消</button><button type="button" id="setup-confirm" class="primary dv-button dv-primary dv-stack" disabled>开始使用</button></div>
+        <div id="choices" class="setup-options dv-stack dv-project" popover="manual">
+            <div class="picker-title">
+                <span></span>
             </div>
-        </dialog>
+            <div class="option-list" id="choice-list" role="listbox"></div>
+        </div>
+        <section id="usage-details" class="setup-options dv-stack dv-project" popover="auto" aria-label="上下文与缓存详情">
+            <div class="usage-body">
+                <div class="usage-heading">上下文窗口<small id="context-source"></small><strong id="used-percent"></strong></div>
+                <div class="usage-track" aria-hidden="true"><span></span></div>
+                <dl>
+                    <div><dt>已用 / 总容量</dt><dd id="context-used"></dd></div>
+                    <div><dt>剩余</dt><dd id="context-free"></dd></div>
+                </dl>
+                <div class="usage-heading">本轮缓存命中率<strong id="hit-rate"></strong></div>
+                <div class="usage-track cache" aria-hidden="true"><span></span></div>
+                <dl>
+                    <div><dt>缓存读取 / 输入</dt><dd id="cache-read"></dd></div>
+                    <div><dt>未命中</dt><dd id="cache-miss"></dd></div>
+                </dl>
+            </div>
+        </section>
         <script type="module">/* PANEL_JS */</script>
     </body>
 </html>

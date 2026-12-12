@@ -24,7 +24,10 @@ await writeFile(path.join(repo, 'tracked.txt'), 'uncommitted source edit');
 await writeFile(path.join(fixture, 'acp'), `
     const { createInterface } = require('node:readline');
     const { appendFileSync } = require('node:fs');
-    const options = [{ id: 'model', category: 'model', type: 'select', currentValue: 'account-default' }];
+    const options = [
+        { id: 'model', category: 'model', type: 'select', currentValue: 'account-default', options: [{ value: 'account-default' }, { value: 'next' }] },
+        { id: 'mode', category: 'mode', type: 'select', currentValue: 'default', options: [{ value: 'default' }, { value: 'plan' }] }
+    ];
     let serial = 0;
     const sessions = new Map();
     const send = (fields) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...fields }) + '\\n');
@@ -43,11 +46,14 @@ await writeFile(path.join(fixture, 'acp'), `
             reply(id, { protocolVersion: 1, agentCapabilities: { loadSession: true } });
         } else if (method === 'session/new') {
             const sessionId = 'fixture-' + ++serial;
-            sessions.set(sessionId, {});
+            sessions.set(sessionId, { options: structuredClone(options) });
             update(sessionId, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: sessionId }] });
             reply(id, { sessionId, configOptions: options });
         } else if (method === 'session/set_config_option') {
-            reply(id, { configOptions: options });
+            const session = sessions.get(params.sessionId);
+            if (session.promptId) throw new Error('Cannot mutate the active turn');
+            session.options.find(option => option.id === params.configId).currentValue = params.value;
+            reply(id, { configOptions: session.options });
         } else if (method === 'session/prompt') {
             const session = sessions.get(params.sessionId);
             session.promptId = id;
@@ -111,6 +117,10 @@ try {
         });
     }
     await call('agent_spawn', { provider: 'agy', name: 'Invalid', worktreeRepo: 'relative-path' }, false);
+    for (const args of [{ cwd: 'relative' }, { cwd: path.join(repo, 'tracked.txt') }, { cwd: repo, worktreeRepo: repo }, { workMode: 'ptc', worktreeRepo: repo }]) {
+        await call('agent_spawn', { provider: 'agy', ...args }, false);
+    }
+    assert.equal((await call('agent_list', {})).agents.length, 0);
     const [a, b] = await Promise.all([spawnAgent('A', repo), spawnAgent('B', repo)]);
     assert.notEqual(a.cwd, b.cwd);
     assert.equal(git(repo, 'branch', '--show-current'), 'fixture');
@@ -121,17 +131,31 @@ try {
     assert.equal(await readFile(path.join(b.cwd, 'tracked.txt'), 'utf8'), 'committed');
     assert.equal(await readFile(path.join(repo, 'tracked.txt'), 'utf8'), 'uncommitted source edit');
     const [pid] = await processIds();
+    const existing = await call('agent_spawn', { provider: 'agy', cwd: repo });
+    assert.equal(existing.cwd, repo);
+    assert.equal(existing.worktree, undefined);
+    await call('agent_configure', { id: existing.id, cwd: fixture }, false);
+    await call('agent_close', { id: existing.id });
     assert.deepEqual(await processIds(), [pid], 'One process and one initialize for both sessions');
     for (const agent of [a, b]) assert.deepEqual(agent.availableCommands.map(({ name }) => name), [agent.sessionId]);
     await Promise.all([a, b].map(({ id }) => call('agent_send', { id, prompt: 'Synthetic only' })));
     const [blockedA, blockedB] = await Promise.all([status(a, 'blocked'), status(b, 'blocked')]);
     assert.equal(blockedA.pendingPermissions.length, 1);
     assert.equal(blockedB.pendingPermissions.length, 1);
+    await call('agent_configure', { id: a.id, model: 'next', thoughtLevel: 'missing' });
+    await call('agent_configure', { id: b.id, model: 'next' });
+    const queued = await call('agent_configure', { id: b.id, permissionMode: 'plan' });
+    assert.deepEqual(queued.pendingConfiguration, { model: 'next', permissionMode: 'plan' });
+    assert.equal(queued.model, 'account-default');
+    assert.equal(queued.permissionMode, 'default');
     const approvalB = blockedB.pendingPermissions[0].id;
     await call('agent_approve', { id: a.id, requestId: approvalB, optionId: 'once' }, false);
     await call('agent_cancel', { id: a.id });
     const cancelled = await status(a, 'cancelled');
     assert.deepEqual(cancelled.pendingPermissions, []);
+    await call('agent_send', { id: a.id, prompt: 'Must never reach the provider' }, false);
+    assert.equal((await get(a)).events.filter(event => event.method === 'bridge/prompt').length, 1);
+    assert.equal((await call('agent_configure', { id: a.id, clearPending: true })).pendingConfiguration, undefined);
     const archivedA = await call('agent_close', { id: a.id });
     assert.equal(archivedA.status, 'closed');
     assert.equal(archivedA.archive.process, 'shared_kept');
@@ -144,6 +168,14 @@ try {
     for (const [agent, state] of [[a, cancelled], [b, completed]]) {
         assert.ok(state.events.filter((event) => event.params?.sessionId).every((event) => event.params.sessionId === agent.sessionId));
     }
+    const second = await call('agent_send', { id: b.id, prompt: 'Synthetic second turn' });
+    assert.equal(second.pendingConfiguration, undefined);
+    assert.equal(second.model, 'next');
+    assert.equal(second.permissionMode, 'plan');
+    const history = (await status(b, 'blocked')).events.filter(event => event.method === 'bridge/prompt');
+    assert.deepEqual(history.map(event => event.params.settings.model), ['account-default', 'next']);
+    await call('agent_cancel', { id: b.id });
+    await status(b, 'cancelled');
     const archivedB = await call('agent_close', { id: b.id });
     assert.equal(archivedB.archive.process, 'tree_stopped');
     await until(() => !alive(pid));
@@ -163,6 +195,34 @@ try {
     assert.equal(probe.status, 'closed');
     assert.equal(probe.preparation, true);
     assert.equal((await get(replacement)).status, 'idle');
+    assert.equal(replacement.origin, 'codex');
+    for (const action of ['configure', 'send', 'cancel', 'approve', 'close']) {
+        const denied = await call('panel_action', { action, id: replacement.id, prompt: 'Read only' }, false);
+        assert.match(denied.error, /只读/);
+    }
+    await call('panel_manage', { id: replacement.id, name: 'Read only' }, false);
+    const before = (await call('agent_list', {})).agents.length;
+    const catalog = await call('panel_action', { action: 'catalog', provider: 'agy', model: 'next' });
+    assert.equal(catalog.configOptions[0].currentValue, 'next');
+    await call('panel_action', { action: 'catalog', provider: 'agy', model: 'retired' }, false);
+    await call('panel_action', { action: 'create', provider: 'agy', prompt: '   ' }, false);
+    await call('panel_action', { action: 'create', provider: 'agy', model: 'retired', prompt: 'Failure' }, false);
+    assert.equal((await call('agent_list', {})).agents.length, before);
+    const manual = await call('panel_action', { action: 'create', provider: 'agy', cwd: repo, model: 'next', prompt: 'First line\nSecond line' });
+    assert.equal(manual.name, 'First line');
+    assert.equal(manual.origin, 'manual');
+    assert.equal(manual.cwd, repo);
+    assert.equal(manual.model, 'next');
+    await status(manual, 'blocked');
+    const view = await call('panel_sync', { id: manual.id, recent: true, stable: true, compact: true, choices: true });
+    assert.equal(view.agent.origin, 'manual');
+    assert.equal(view.agent.configOptions[0].options.length, 2);
+    assert.equal(view.agent.events.find(event => event.method === 'bridge/prompt').params.settings.model, 'next');
+    assert.equal(view.agents.find(agent => agent.id === replacement.id).origin, 'codex');
+    await call('panel_action', { action: 'cancel', id: manual.id });
+    await status(manual, 'cancelled');
+    await call('panel_action', { action: 'configure', id: manual.id, model: 'account-default' });
+    await call('panel_action', { action: 'close', id: manual.id });
     await call('agent_close', { id: replacement.id });
     console.log(JSON.stringify({ passed: true, oneProcess: true, earlyUpdates: true, approvalIsolation: true, cancelIsolation: true, archiveIsolation: true, sharedDisconnect: true, newConnection: true, optInWorktrees: true, archiveKeepsDirtyWorktree: true }));
 } finally {

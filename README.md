@@ -83,25 +83,47 @@ npm install --ignore-scripts --save-exact --no-audit --no-fund node-win-x64@24.2
 
 Configure the private DSH ACP profile in `<home>\dsh\data\profiles\acp\cordis.patch.yml`. DSH reads credential references from its own `<home>\dsh\data\.env` or credential store. Use the [profile examples and migration notes](integrations/dsh/README.md) to choose providers, plugins and default model. Agent Dock starts the private CLI with `acp` and supplies an isolated home, cache and temporary directory. It no longer reads `responses.json` or generates provider overlays. Installations using the old file need a native profile before resuming those sessions.
 
-After installing the runtime, restart the idle bridge and reopen the panel. Select **DeepSeek Harness** or use `agent_spawn` with `provider: "dsh"`. The model picker lists the groups advertised by ACP across all configured protocols. For automation, use the full model selector from `agent_get` when providers share a model ID. A bare ID must match exactly one choice. ACP must confirm the model and any requested reasoning level. DSH controls tool permissions.
+After installing the runtime, restart the idle bridge and reopen the panel. Select **DeepSeek Harness** or use `agent_spawn` with `provider: "dsh"`. The picker shows the provider name on the right of each model. The `modelProvider` ID in the live model choices identifies the route. Supply that ID with `model`, or use the complete selector returned in `configOptions`. A bare model ID must identify exactly one route. DSH controls tool permissions.
 
 The optional DSH plugins provide online discovery for selected OpenAI-compatible endpoints and per-request usage reporting. Stock Pi AI can use explicit model lists or bundled catalogs. Cache hit rates use total cached reads divided by total input. Unknown counters stay unknown.
 
+### Configuring sessions from the parent agent
+
+Pass these arguments to `agent_spawn`. Omitted options retain the existing installation and provider defaults.
+
+| Argument | Values | Can change after creation |
+| --- | --- | --- |
+| `provider` | Harness ID `agy`, `claude` or `dsh` | No |
+| `cwd` or `worktreeRepo` | Existing absolute local directory or source repository for a new worktree. Supply only one. | No |
+| `model`, `modelProvider` | Exact model selector or ID. Only DSH accepts a separate route ID. | Yes |
+| `thoughtLevel` | Value advertised for the selected model. DSH can offer `""` to restore its default. | Yes |
+| `permissionMode` for AGY | `default`, `plan`, `accept-edits` | Yes, when offered |
+| `permissionMode` for Claude Code | `default`, `plan`, `acceptEdits`, `auto`, `bypassPermissions` | Yes, when offered |
+| `permissionMode` for DSH | `read-only`, `workspace-write`, `danger-full-access` | No |
+| `workMode` for DSH | `standard`, `minimal`, `ptc` or `cordis` for DSH development | No |
+
+Pass the parent chat's working directory explicitly as `cwd` to work on its files. If both directory arguments are omitted, the shared fixture directory remains the default. DSH with no `workMode` uses the installed ACP tool set. Explicit work modes load the corresponding native preset from the installed DSH distribution without starting a web server. The bridge requires DSH to confirm the requested launch settings on creation and recovery. **DSH danger-full-access allows commands and writes without normal approvals.** Use elevated modes only with explicit authorization.
+
+Use `agent_configure` with the session `id` to update mutable settings. During a turn or approval wait, updates accumulate in `pendingConfiguration`. The current request keeps its original settings. The next `agent_send` checks the pending model, effort and permission mode with ACP before sending the message. A failure prevents sending and leaves the pending changes visible. Read `agent_get` for confirmed values, then correct the settings or use `clearPending: true` to discard pending changes. This does not undo settings already confirmed by the provider.
+
 ## Use
 
-- Press **+** in the panel. Each dialog opens with no Agent selected. Opening and cancelling it at this point creates no session. Selecting an Agent starts one preparation and loads its model and reasoning options. Changing Agent closes the previous preparation. Cancelling closes any outstanding preparation. No task is sent during setup.
-- Search in the sidebar filters names. Use the search icon next to the session title to find text anywhere in that session, including earlier tool output and thought text returned by the provider. Select a match to read it in context. On narrow panels, open the session drawer from the top bar.
-- Use the session menu to rename, pin, export or archive. Names and pins persist in local session storage. Unused setup sessions closed by the new panel appear under **准备记录**. Existing archives remain available.
+- Press **+** to start a temporary draft. Choose a Harness, model and reasoning level in the composer. Looking up options can open a short-lived ACP session without sending a prompt. The conversation appears in the list when you send your first message. Press Enter to send or Shift+Enter for a new line.
+- After the first send, the Harness and working directory stay fixed. For DSH, choose the sandbox permission and any installed work preset before sending. Model, reasoning level and supported Claude Code or Antigravity permission changes during a turn apply to the next message. Each reply shows the settings recorded at send time.
+- Sessions created by the Codex parent agent are read-only in the panel. You can inspect their settings, usage, messages, tool results and approval details. Send messages and make changes through the parent agent. Older sessions without a recorded creation source retain their previous controls.
+- Search in the sidebar filters names. Open **…** next to the session title to search the full conversation, inspect usage or diagnostics, or export Markdown. On narrow panels, open the session drawer from the top bar.
+- For manual sessions, use the pencil to rename or **…** to pin or archive. Names and pins persist locally. Existing archives and preparation records remain available.
 - Each session keeps its own unsent draft in the open panel. Closing or reloading the panel discards drafts. A successful send clears only its original draft. Copy controls offer manual selection when the host denies clipboard access.
 - **导出 Markdown** writes a new file under `<state>\work\exports` and shows the path. It includes conversation text, returned thoughts, tool output and errors through the start of the export. Tool output can contain private information. Review it before sharing. Raw approval payloads, credentials from configuration, and protocol envelopes are excluded.
 - Root can use `agent_spawn` with `provider`, `model` and `thoughtLevel`, then `agent_send` / `agent_get` / `agent_wait`. Unsupported model or effort values fail explicitly.
 - The picker reads the current ACP model list before showing reasoning levels. Selecting a model refreshes the levels from the provider. When an account default is absent from a nonempty list, select a listed model before continuing. DSH plugins control discovery and defaults. Explicit requests must match the advertised catalog.
 - The bridge surfaces ACP permission requests with the exact offered choices. The provider decides which operations need approval. Agent Dock never chooses a response for you.
-- For Claude Code, select **权限模式** in the new session dialog or pass `permissionMode` to `agent_spawn` or `agent_configure`. The available choices come from the provider. They can include `plan` for planning first, `default` for manual review, `auto` for Claude Code review, `acceptEdits` for automatic file edits and `bypassPermissions` to skip normal tool approvals.
+- For Claude Code, use the permission control next to the working directory or pass `permissionMode` to `agent_spawn` or `agent_configure`. The available choices come from the provider. They can include `plan` for planning first, `default` for manual review, `auto` for Claude Code review, `acceptEdits` for automatic file edits and `bypassPermissions` to skip normal tool approvals.
 - **Bypass can modify files and execute commands without asking.** A Git worktree separates checkouts but does not limit access to the rest of the computer. The bridge does not override provider restrictions or automatically answer any remaining requests.
 - To make Bypass the default for new CC sessions on one installation, set `"claudePermissionMode": "bypassPermissions"` in the Agent Dock home directory's `settings.json` and restart the bridge when idle. Set it to `"default"` for manual review or remove the key to inherit Claude Code's own settings. Explicit session choices take precedence. Recovery restores the saved mode. The requested mode must be available and confirmed by ACP before a prompt can run.
 - The usage view separates the most recent turn from the session total. Cache hit rate is the fraction of input tokens read from cache, including uncached input and cache writes in the denominator. The session ratio includes initial requests and weights by input size. One turn can contain several provider requests.
-- The default working directory is `<state>\work\fixture`. It is shared across default sessions and is separate from the current Codex project. Git worktrees are opt-in.
+- The toolbar measures time to the first visible answer and output tokens per second over the entire turn, including tool waits. Click the context ring for capacity and cache details. Missing counters appear as dashes.
+- For a manual session, the panel uses the directory supplied by `open_panel({ cwd })` or the host chat, then a single local MCP root if available. Otherwise it uses the shared `<state>\work\fixture`. Check the folder control before sending to override or restore the directory for this draft.
 - Current and archived lists are separate. Closed sessions remain readable. Ordinary recovery notifications disappear after four seconds; significant interrupted/recreated notices remain in history. Diagnostics retain original events.
 - Usage comes from the Agent, not a subscription-billing API. Unknown fields stay unknown. Cache hit rate excludes output. Thought text is displayed only when the Agent actually sends it.
 
@@ -133,7 +155,7 @@ Uninstalling the plugin does not delete runtime or conversations. Stop using the
 | First startup fails or times out | Run `install.ps1 -SkipPluginRegistration`; check network/proxy access to the public npm registry. Failed preparations do not get a ready marker and can be retried. |
 | Antigravity CLI not found | Set `AGY_BIN` to an existing native `agy.exe`, or rerun installer with `-AgyBin`; Claude remains independently available. |
 | Agent authentication / provider error | Authenticate that Agent separately or fix your own provider configuration. No publisher account is bundled. |
-| Model / effort rejected | Use the new-session dialog's catalog. Existing sessions can have older catalogs. |
+| Model / effort rejected | Check the live choices in the composer. Existing sessions can have older catalogs. |
 | Panel shows an old UI | Refresh the plugin connection and open a fresh Agent Dock panel; a loaded HTML document may be cached by the host. |
 | A local file link does not open | The host controls local-file links. The panel retains the destination for copying when needed. |
 | Recovery fails | History remains readable with an error; the bridge will not automatically replay a task or replace a history-bearing session. |
@@ -148,11 +170,11 @@ History reading keeps up to 800 adjacent events in the panel and prefetches in e
 
 The timeline mounts only rows around the viewport. Large tool output travels as a preview during normal sync; expand it to fetch the original one page at a time. Diagnostics can read individual original events without fetching the entire transcript. Archived sessions show the local save, ACP close result (including timeout or already closed), and process cleanup separately.
 
-To use a worktree, check **使用独立 Git worktree** in the new session dialog and enter an absolute local repository path. Root can opt in with `agent_spawn({ worktreeRepo: "...", ... })`. Git creates an `agent-dock/<session-id>` branch and a checkout under `<state>\work\worktrees` from the source repository's committed HEAD. Uncommitted source edits are excluded. This separates Git checkouts; it does not restrict filesystem permissions. Archive retains the directory and branch so changes remain available.
+To use a worktree, open the folder control before sending, check **使用独立 Git worktree** and enter an absolute local repository path. Root can opt in with `agent_spawn({ worktreeRepo: "...", ... })`. Git creates an `agent-dock/<session-id>` branch and a checkout under `<state>\work\worktrees` from the source repository's committed HEAD. Uncommitted source edits are excluded. The new checkout has the same filesystem permissions. Archive retains the directory and branch so changes remain available.
 
 On Windows, process cleanup targets the running ACP tree launched by the bridge. The managed bridge stays available while any MCP host is attached and stops about five seconds after the last connection ends. It saves session records for recovery; interrupted work is not replayed.
 
-Each bridge shares an Antigravity ACP process, a Claude Code ACP adapter and one DSH process per active profile configuration. Claude's SDK still manages its own CLI subprocess for each session. Each session keeps its own model, reasoning level, events, approvals, and cancellation. Archiving the last session for a provider releases its shared process. If that process fails, its affected sessions show a disconnect error and keep their saved histories. To restore dedicated ACP processes for troubleshooting, set `AGENT_DOCK_AGY_ISOLATED=1` or `AGENT_DOCK_CLAUDE_ISOLATED=1` in the desktop environment before starting a fresh bridge.
+Each bridge shares an Antigravity ACP process and a Claude Code ACP adapter. DSH sessions share a process only when their profile, working directory, launch permission and work mode match. Claude's SDK still manages its own CLI subprocess for each session. Each session keeps its own model, reasoning level, events, approvals, and cancellation. Archiving the last session in a pool releases its shared process. If that process fails, its affected sessions show a disconnect error and keep their saved histories. To restore dedicated ACP processes for troubleshooting, set `AGENT_DOCK_AGY_ISOLATED=1` or `AGENT_DOCK_CLAUDE_ISOLATED=1` in the desktop environment before starting a fresh bridge.
 
 Streaming text and tool updates are flushed together within a nominal 12 ms or at the batch size threshold. A crash can lose unflushed updates. Control events drain the batch before proceeding. Closed journals use a disposable local index for startup. First access to an uncached session reads its full journal. Extra bridge diagnostics are off by default. Set `AGENT_DOCK_DIAGNOSTICS=1` before starting the bridge to enable size-rotated metadata logs.
 

@@ -1,5 +1,5 @@
 import { initializeParams } from './identity.mjs';
-import { configureSession } from './session-config.mjs';
+import { configureSession, savedConfiguration } from './session-config.mjs';
 
 export function sessionParams(agent) {
     // Let the adapter decide which modes are available for this user and host.
@@ -7,18 +7,9 @@ export function sessionParams(agent) {
     return { cwd: agent.cwd, mcpServers: [] };
 }
 
-function savedConfiguration(options = []) {
-    const requested = {};
-    for (const [key, category, ids] of [['model', 'model', ['model']], ['thoughtLevel', 'thought_level', ['thought_level', 'effort', 'reasoning_effort']], ['permissionMode', 'mode', ['mode']]]) {
-        const option = options.find((item) => item.category === category) || options.find((item) => ids.includes(item.id));
-        if (option && option.currentValue !== '') requested[key] = option.currentValue;
-    }
-    return requested;
-}
-
 export async function restoreSession(agent, createClient, record) {
     const previousStatus = agent.recovery?.previousStatus || agent.status;
-    const requested = agent.recovery?.phase !== 'ready' && agent.recovery?.requested || savedConfiguration(agent.configOptions);
+    const requested = agent.recovery?.phase !== 'ready' && agent.recovery?.requested || savedConfiguration(agent);
     const originalSessionId = agent.sessionId;
     const empty = !agent.events.some((event) => event.method === 'bridge/prompt' || ['user_message_chunk', 'agent_message_chunk', 'tool_call'].includes(event.params?.update?.sessionUpdate));
     agent.status = 'starting';

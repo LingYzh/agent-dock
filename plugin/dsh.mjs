@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { agentEnvironment } from './identity.mjs';
 import { AcpSessionPool } from './acp-pool.mjs';
+import { dshModes, dshRoute, dshWorkModes } from './session-config.mjs';
 
 // A separate install, owned by Agent Dock. Never resolve dsh or Node from PATH.
 export function dshProvider(home) {
@@ -37,16 +38,21 @@ export function dshOptions(options) {
         if (option.category !== 'model' || option.type !== 'select') return option;
         const choices = option.options.flatMap(group => group.options
             ? group.options.map(item => ({ ...item, group: group.name || group.group }))
-            : [group]);
+            : [group]).map(item => ({ ...item, modelProvider: dshRoute(item.value)?.[0] }));
         return { ...option, options: choices };
     });
 }
 
-export function dshSession(pool, handlers) {
+export function dshSession(pool, handlers, launch) {
     let calls = [];
+    let confirmed;
     const client = pool.acquire({
         ...handlers,
         onEvent(method, params) {
+            if (method === 'dock/dsh_launch') {
+                confirmed = params;
+                return;
+            }
             if (method === 'dock/dsh_usage') {
                 calls.push(params.usage);
                 return;
@@ -60,7 +66,17 @@ export function dshSession(pool, handlers) {
     const request = client.request.bind(client);
     client.request = async function dshRequest(method, params, timeout) {
         if (method === 'session/prompt') calls = [];
+        const opening = launch && ['session/new', 'session/resume', 'session/load'].includes(method);
+        if (opening) confirmed = undefined;
         const result = await request(method, params, timeout);
+        if (opening) {
+            if (!confirmed || confirmed.sessionId !== (result.sessionId ?? params.sessionId) ||
+                confirmed.workMode !== launch.workMode || !dshModes.includes(confirmed.permissionMode) ||
+                (launch.permissionMode !== undefined && confirmed.permissionMode !== launch.permissionMode)) {
+                throw new Error('DSH 未确认所选权限或工作模式，请检查本机 ACP 与原生预设是否兼容');
+            }
+            result.dshLaunch = { permissionMode: confirmed.permissionMode, workMode: confirmed.workMode };
+        }
         if (result.configOptions) result.configOptions = dshOptions(result.configOptions);
         if (method === 'session/prompt' && calls.length) {
             result.requests = calls;
@@ -88,15 +104,43 @@ export function dshProfileKey(root) {
     return 'dsh-' + hash.digest('hex');
 }
 
-export async function acquireDsh(provider, cwd, handlers, pools) {
+function presetPath(root, workMode) {
+    return path.join(root, 'node_modules/@deepseek-ai/dsh-web-app/presets', workMode + '.patch.yml');
+}
+
+export function installedWorkModes(root) {
+    return dshWorkModes.filter(mode => existsSync(presetPath(root, mode)));
+}
+
+export function dshProcess(provider, launch) {
+    const args = [...provider.args];
+    const launchEnv = dshEnvironment(provider.root);
+    if (launch?.permissionMode !== undefined) {
+        if (!dshModes.includes(launch.permissionMode)) throw new Error('Unsupported DSH permissionMode');
+        launchEnv.DSH_PERMISSION_MODE = launch.permissionMode;
+    }
+    if (launch?.workMode !== undefined) {
+        if (!dshWorkModes.includes(launch.workMode)) throw new Error('Unsupported DSH workMode');
+        const preset = presetPath(provider.root, launch.workMode);
+        if (!existsSync(preset)) throw new Error('当前 DSH 未安装原生预设 ' + launch.workMode);
+        launchEnv.AGENT_DOCK_DSH_WORK_MODE = launch.workMode;
+        args.push('--patch', path.join(import.meta.dirname, 'dsh-preset.yml'), '--patch', preset);
+    }
+    if (launch) args.push('--patch', path.join(import.meta.dirname, 'dsh-launch.yml'));
+    return { ...provider, args, launchEnv };
+}
+
+export async function acquireDsh(provider, cwd, handlers, pools, launch) {
     const { root } = provider;
-    const key = dshProfileKey(root);
+    // DSH derives its sandbox root from process.cwd(), even when ACP also
+    // receives a per-session cwd. Never share a host across these boundaries.
+    const key = dshProfileKey(root) + JSON.stringify([cwd, launch?.permissionMode, launch?.workMode]);
     if (!pools[key]?.host) {
         await Promise.all(['tmp', 'profile', 'data'].map(dir => mkdir(path.join(root, dir), { recursive: true })));
         if (!pools[key]?.host) {
             for (const name of Object.keys(pools)) if (name.startsWith('dsh-') && !pools[name].host) delete pools[name];
-            pools[key] = new AcpSessionPool({ ...provider, launchEnv: dshEnvironment(root) }, cwd);
+            pools[key] = new AcpSessionPool(dshProcess(provider, launch), cwd);
         }
     }
-    return dshSession(pools[key], handlers);
+    return dshSession(pools[key], handlers, launch);
 }

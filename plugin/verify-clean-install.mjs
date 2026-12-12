@@ -53,18 +53,26 @@ try {
         env,
     }));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 15);
+    assert.equal(tools.tools.length, 16);
     assert.ok(tools.tools.find(tool => tool.name === 'agent_spawn').inputSchema.properties.provider.enum.includes('dsh'));
-    for (const name of ['agent_spawn', 'agent_configure']) {
-        assert.deepEqual(tools.tools.find(tool => tool.name === name).inputSchema.properties.permissionMode.enum, ['default', 'plan', 'auto', 'acceptEdits', 'bypassPermissions']);
-    }
-    for (const name of ['panel_manage', 'panel_search', 'panel_export']) {
+    const spawnOptions = tools.tools.find(tool => tool.name === 'agent_spawn').inputSchema.properties;
+    const configureOptions = tools.tools.find(tool => tool.name === 'agent_configure').inputSchema.properties;
+    const liveModes = ['default', 'plan', 'auto', 'acceptEdits', 'bypassPermissions', 'accept-edits'];
+    assert.deepEqual(configureOptions.permissionMode.enum, liveModes);
+    assert.deepEqual(spawnOptions.permissionMode.enum, [...liveModes, 'read-only', 'workspace-write', 'danger-full-access']);
+    assert.deepEqual(spawnOptions.workMode.enum, ['standard', 'minimal', 'ptc', 'cordis']);
+    assert.equal(spawnOptions.cwd.type, 'string');
+    assert.equal(configureOptions.clearPending.type, 'boolean');
+    assert.ok(!configureOptions.workMode && !configureOptions.cwd);
+    for (const options of [spawnOptions, configureOptions]) assert.equal(options.modelProvider.type, 'string');
+    for (const name of ['panel_action', 'panel_manage', 'panel_search', 'panel_export']) {
         assert.deepEqual(tools.tools.find(tool => tool.name === name)._meta.ui.visibility, ['app']);
     }
     const list = await client.callTool({ name: 'agent_list', arguments: {} });
     assert.ok(!list.isError);
     assert.deepEqual(list.structuredContent.agents, []);
     service = JSON.parse(await readFile(path.join(home, 'state/.local.json'), 'utf8'));
+    assert.equal(service.sessionConfig, true);
     assert.equal((await fetch(service.url + '/health')).status, 401);
     const missing = await client.callTool({ name: 'agent_spawn', arguments: { provider: 'agy', name: 'missing provider test' } });
     assert.equal(missing.isError, true);
@@ -75,6 +83,9 @@ try {
     const html = await client.readResource({ uri: 'ui://agy-acp-probe/panel-v2.html' });
     assert.match(html.contents[0].text, /status-message/);
     assert.match(html.contents[0].text, /id="history-dialog"/);
+    assert.match(html.contents[0].text, /model-provider/);
+    assert.match(html.contents[0].text, /id="assigned-tools"/);
+    assert.doesNotMatch(html.contents[0].text, /id="session-setup"/);
     const result = { passed: true, emptyProfile: true, missingAgyActionable: true, noLoginOrCCSRequiredForPanel: true, customPathWithSpacesAndUnicode: true, installIdempotent: true, liveSessions: 0, promptsSent: 0 };
     await writeFile(path.join(qa, 'clean-install-result.json'), JSON.stringify(result, null, 4));
     console.log(JSON.stringify(result));

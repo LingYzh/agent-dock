@@ -139,7 +139,7 @@ button:not(:disabled,.dv-stack):hover {
 }
 button:disabled {
     opacity: 0.35;
-    cursor: not-allowed;
+    cursor: default;
 }
 button:focus-visible,
 input:focus-visible,
@@ -518,18 +518,9 @@ mark {
     transition: --occupied 360ms ease-out;
 }
 
-.usage-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 18px;
-    margin-inline: var(--gutter);
-    padding: 6px 12px;
-    color: var(--muted);
-    font: 12px/1.5 var(--dv-display);
-    font-variant-numeric: tabular-nums;
-}
-.usage-strip:empty { display: none; }
+
 .detail-tabs { padding-inline: var(--gutter); }
+.detail-tabs:has([data-view="conversation"][aria-pressed="true"]):has(#jump-latest[hidden]) { display: none; }
 .detail-tabs button { display: flex; gap: 6px; align-items: center; padding: 11px 15px; }
 .detail-tabs #jump-latest { margin-left: auto; color: var(--accent); }
 .conversation,
@@ -1012,14 +1003,7 @@ textarea:focus {
     padding: 2px;
     font-size: 13px;
 }
-#composer-hint {
-    font-size: 11px;
-    color: var(--muted);
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
+
 #send {
     width: 34px;
     height: 34px;
@@ -1461,6 +1445,7 @@ textarea:focus {
     color: var(--muted);
     margin-top: 2px;
 }
+
 .setup-option[aria-selected="true"] .option-check {
     visibility: visible;
 }
@@ -1600,10 +1585,7 @@ textarea:focus {
     .detail-tabs button {
         padding: 8px;
     }
-    .usage-strip {
-        padding: 4px 8px;
-        gap: 4px 8px;
-    }
+
     .conversation, .diagnostics, .usage {
         padding-block: 12px;
     }
@@ -1621,7 +1603,6 @@ textarea:focus {
     h1.dv-depth { font-size: 17px; }
     .detail-tabs button { padding-inline: 6px; }
     .detail-tabs .ui-icon { display: none; }
-    #composer-hint { max-width: 112px; }
     .agent-header.dv-stack { padding: 8px 9px; }
     #agent-title { font-size: 16px; }
     #context-ring { height: 44px; width: 44px; font-size: 11px; }
@@ -1629,7 +1610,6 @@ textarea:focus {
 }
 @media (max-width: 355px) {
     .branch-icon, #context-ring { display: none; }
-    #composer-hint { max-width: 100px; }
 }
 @media (max-height: 520px) {
     .agent-header.dv-stack { margin-top: 6px; padding-block: 5px; }
@@ -1657,3 +1637,12 @@ body[data-dv-motion="reduced"] *::before, body[data-dv-motion="reduced"] *::afte
         transition: none !important;
     }
 }
+
+.agent-pane[data-draft="true"] > :not(.launch) { display: none; }
+#assigned-tools .composer-actions { display: none; }
+#assigned-tools .underbar .feedback { display: none; }
+#retry-catalog, #discard-pending { color: var(--accent); }
+#context-toggle:focus-visible { outline-offset: 0; }
+.agent-pane[data-draft="true"] #worktree-settings { margin-bottom: 12px; }
+#worktree-settings input[type="checkbox"] { accent-color: var(--accent); }
+#assigned-tools #worktree span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

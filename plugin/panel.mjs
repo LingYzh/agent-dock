@@ -5,13 +5,13 @@ import { renderMarkdown } from './markdown.mjs';
 import { linkTarget } from './link-target.mjs';
 import { tokenComposition, cacheHitRate } from './usage.mjs';
 import { panelSyncArgs, readPanelUpdate, mergePanelState, prependPanelHistory, appendPanelHistory, pollDelay, createPanelCache } from './panel-state.mjs';
-import { createIcons, ArrowUp, Check, ChevronDown, Plus, RefreshCw, Pencil, Terminal, FileSearch, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow } from 'lucide';
-import { createSessionSetup, permissionChoice } from './session-setup.mjs';
+import { createIcons, Brain, Eye, Folder, Square, ArrowUp, Check, ChevronDown, Plus, RefreshCw, Pencil, Terminal, FileSearch, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow } from 'lucide';
+import { createComposer, harnessLabel, turnLabel } from './composer.mjs';
 import { setupPanelActions } from './panel-actions.mjs';
 import { createTimelineWindow } from './timeline-window.mjs';
 
 // Import only used control icons; the header uses the original Agent Dock brand asset.
-createIcons({ icons: { ArrowUp, Check, ChevronDown, Plus, RefreshCw, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, Pencil, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow }, attrs: { class: 'ui-icon', width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true', focusable: 'false' } });
+createIcons({ icons: { Eye, Folder, Square, ArrowUp, Check, ChevronDown, Plus, RefreshCw, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, Pencil, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow }, attrs: { class: 'ui-icon', width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true', focusable: 'false' } });
 
 const embedded = window.parent !== window;
 // A full-height panel scrolls internally. Measuring its intrinsic document height
@@ -23,6 +23,7 @@ if (token && !embedded) {
     history.replaceState(null, '', location.pathname);
 }
 let selected;
+let drafting = false;
 let agents = [];
 let state;
 let filter = 'current';
@@ -58,6 +59,7 @@ const drafts = new Map();
 const promptField = document.querySelector('#prompt');
 setupAppearance();
 const panelActions = setupPanelActions({ invoke, performAction, current: () => state, locate, showMessage });
+const composer = createComposer({ invoke, performAction, update: updateComposer, showError });
 let hit;
 let targetKey;
 
@@ -143,7 +145,7 @@ function lazyDetails(details, renderBody) {
     return details;
 }
 function renderTimelineIcons(root) {
-    createIcons({ icons: { ChevronDown, Pencil, Terminal, FileSearch, Copy }, root, attrs: { class: 'ui-icon', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false' } });
+    createIcons({ icons: { Brain, ChevronDown, Pencil, Terminal, FileSearch, Copy }, root, attrs: { class: 'ui-icon', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false' } });
 }
 async function fullText(id, ref) {
     const parts = [];
@@ -232,10 +234,14 @@ function renderTool(item, id) {
     });
 }
 async function invoke(name, args = {}, signal) {
+    if (name.startsWith('agent_')) {
+        args = { ...args, action: name.slice(6) };
+        name = 'panel_action';
+    }
     const panelRead = ['panel_sync', 'panel_detail', 'panel_search'].includes(name);
     if (app) {
         if (!connectionReady) throw new Error('面板尚未连接');
-        const result = await app.callServerTool({ name, arguments: args }, panelRead ? { timeout: 15000, signal } : undefined);
+        const result = await app.callServerTool({ name, arguments: args }, { timeout: panelRead ? 15000 : 125000, signal });
         if (result.isError) throw new Error(result.content?.[0]?.text || '工具调用失败');
         return result.structuredContent || JSON.parse(result.content[0].text);
     }
@@ -245,24 +251,20 @@ async function invoke(name, args = {}, signal) {
     if (!response.ok) throw new Error(result.error || '连接失败');
     return result;
 }
-function modelLabel(agent) {
-    const option = agent?.configOptions?.find((item) => item.id === 'model');
-    const selected = option?.options?.find(item => item.value === option.currentValue);
-    return [selected?.name || option?.currentValue || '模型未返回', selected?.group].filter(Boolean).join(' · ');
-}
+
 function visibleAgents() {
     return agents.filter(agent => {
         if (filter === 'prepared') return agent.status === 'closed' && agent.preparation;
         if (filter === 'archive') return agent.status === 'closed' && !agent.preparation;
         return agent.status !== 'closed';
-    }).sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+    }).reverse().sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 }
 function renderList() {
     const nav = document.querySelector('#agents');
     const query = document.querySelector('#search').value.trim().toLowerCase();
     const matches = visibleAgents().filter(agent => agent.name.toLowerCase().includes(query));
     const key = JSON.stringify([filter, agents.length, ...matches.map(agent => [
-        agent.id, agent.name, agent.status, agent.provider, agent.pinned, drafts.has(agent.id), selected === agent.id
+        agent.id, agent.name, agent.status, agent.provider, agent.origin, agent.pinned, drafts.has(agent.id), selected === agent.id
     ])]);
     if (nav.dataset.key === key) return;
     nav.dataset.key = key;
@@ -299,7 +301,7 @@ function renderList() {
         button.title = `${agent.name} · ${status}`;
         button.querySelector('.status-dot').dataset.status = agent.status;
         button.querySelector('.agent-name').textContent = agent.name;
-        const caption = [agent.pinned && '已置顶', agent.provider === 'dsh' ? 'DSH' : agent.provider === 'claude' ? 'Claude' : 'AGY', status, drafts.has(id) && '草稿'];
+        const caption = [agent.pinned && '已置顶', harnessLabel(agent.provider), agent.origin === 'codex' ? 'Codex 只读' : status, drafts.has(id) && '草稿'];
         button.querySelector('.agent-caption').textContent = caption.filter(Boolean).join(' · ');
         if (position !== button) nav.insertBefore(button, position);
         position = button.nextElementSibling;
@@ -324,7 +326,10 @@ function showWelcome() {
     other.querySelector('span').textContent = filter === 'current' ? '查看归档' : '返回会话';
     if (changed) project(title, true);
 }
-function selectSession(id) {
+function selectSession(id, newDraft = false) {
+    drafting = newDraft;
+    composer.dismiss();
+    if (drafting) showError();
     selectionLifetime.abort();
     selectionLifetime = new AbortController();
     panelActions.reset();
@@ -338,6 +343,7 @@ function selectSession(id) {
     generation++;
     selectionSync = true;
     state = panelCache.get(id);
+    usageState = undefined;
     const known = agents.find(agent => agent.id === id);
     if (state && (['running', 'starting', 'configuring', 'blocked', 'cancelling'].includes(known?.status) || known?.cursor !== state.cursor || known?.status !== state.status)) state = undefined;
     recoveryNoticeAfter = undefined;
@@ -362,7 +368,6 @@ function clearDetail() {
     readingState = undefined;
     jumpLatest.hidden = true;
     document.querySelector('#state-label').textContent = '';
-    document.querySelector('#context-ring').hidden = true;
     disclosures.clear();
     detailPages.clear();
     if (document.querySelector('#error').dataset.scope === 'session') showError();
@@ -372,7 +377,7 @@ function clearDetail() {
     document.querySelector('#agent-meta').textContent = '';
     document.querySelector('#agent-state').hidden = true;
     document.querySelector('#permissions').hidden = true;
-    for (const id of ['conversation', 'usage', 'diagnostics', 'usage-strip']) document.getElementById(id).replaceChildren();
+    for (const id of ['conversation', 'usage', 'diagnostics']) document.getElementById(id).replaceChildren();
     for (const view of Object.keys(viewKeys)) delete viewKeys[view];
 }
 function renderHistoryControl(older) {
@@ -389,14 +394,23 @@ function renderConversationRow(item, id) {
     if (item.type === 'thought') {
         const details = element('details', 'thought');
         details.dataset.id = item.id;
-        details.open = thoughtOpenState(item.streaming, disclosures.get(item.id));
+        const previous = disclosures.get(item.id);
+        const collapse = previous?.streaming && previous.open && !item.streaming && document.body.dataset.dvMotion !== 'reduced';
+        details.open = collapse || thoughtOpenState(item.streaming, previous);
         details.dataset.streaming = String(Boolean(item.streaming));
         const label = item.unavailable ? `思考 · ${item.tokens} tokens · 上游未返回片段` : item.streaming ? '思考中' : '思考过程';
-        details.append(disclosureSummary(label));
+        details.append(disclosureSummary(label, 'brain'));
         row = lazyDetails(details, function thoughtBody() {
             const body = markdownBody('thought-body', item.unavailable ? '代理返回了思考 token 用量，但本轮 ACP 事件中没有思考文本。这里仅展示上游实际返回的内容。' : item.text);
             if (item.text) body.prepend(panelActions.copyButton(() => messageText(id, item), '复制思考内容'));
             return body;
+        });
+        // The virtual timeline replaces the streaming row at settlement.
+        // Paint its previous open size once so the same CSS transition runs.
+        if (collapse) requestAnimationFrame(() => {
+            if (!details.isConnected) return;
+            details.getBoundingClientRect();
+            details.open = false;
         });
     } else if (item.type === 'tool') {
         row = renderTool(item, id);
@@ -423,10 +437,15 @@ function renderConversationRow(item, id) {
     } else if (item.type === 'empty') {
         row = element('div', 'empty');
         if (item.older) row.append(element('span', '', '本页没有对话内容，向上滚动或点击上方按钮查看更早的记录。'));
-        else row.append(element('strong', '', item.closed ? '会话已关闭' : '子代理已就绪'), element('span', '', item.closed ? '此会话没有对话记录。' : '在下方发送任务，执行进度会显示在这里。'));
+        else row.append(element('strong', '', item.closed ? '会话已关闭' : '子代理已就绪'), element('span', '', item.closed ? '此会话没有对话记录。' : state?.origin === 'codex' ? '等待 Codex 主代理发送任务。' : '在下方发送任务，执行进度会显示在这里。'));
     } else {
         const message = element('div', `message ${item.type}`);
         message.append(element('div', 'message-label', item.type === 'user' ? '任务指令' : item.type === 'assistant' ? '子代理' : '执行提示'), ['user', 'assistant'].includes(item.type) ? markdownBody('message-body', item.text) : element('div', 'message-body', item.text));
+        if (item.type === 'assistant' && item.settings) {
+            const setting = element('small', '', turnLabel(state?.provider, item.settings));
+            setting.title = [setting.textContent, item.settings.providerName || item.settings.modelProvider].filter(Boolean).join(' · ');
+            message.firstChild.append(setting);
+        }
         message.firstChild.append(panelActions.copyButton(() => messageText(id, item), '复制消息'));
         row = message;
     }
@@ -623,7 +642,7 @@ function renderPermissions(agent) {
     const container = document.querySelector('#permissions');
     const pending = agent.pendingPermissions || [];
     container.hidden = !pending.length;
-    const key = JSON.stringify([agent.id, pending]);
+    const key = JSON.stringify([agent.id, agent.origin, pending]);
     if (container.dataset.key === key) return;
     container.dataset.key = key;
     container.replaceChildren();
@@ -637,6 +656,11 @@ function renderPermissions(agent) {
         details.append(element('summary', '', `操作详情 · ${tool.kind || '未提供类型'}`), element('pre', '', JSON.stringify(tool, null, 4)));
         card.append(details);
         if (permission.options?.some((option) => option.kind.endsWith('_always'))) card.append(element('p', 'usage-note', '“始终”类选项的记忆范围由 Agent 决定。'));
+        if (agent.origin === 'codex') {
+            card.append(element('p', 'usage-note', '由 Codex 主代理处理审批。'));
+            container.append(card);
+            continue;
+        }
         const choices = element('div', 'permission-actions');
         for (const option of permission.options || []) {
             const kinds = { allow_once: '允许一次', allow_always: '持续允许', reject_once: '拒绝一次', reject_always: '持续拒绝' };
@@ -683,23 +707,19 @@ function renderComposition(segments, label) {
     return wrapper;
 }
 function updateComposer() {
-    document.querySelector('#composer').hidden = state?.status === 'closed' || currentView !== 'conversation';
+    const readonly = state?.origin === 'codex';
+    const locked = !connectionReady || actionPending || (!drafting &&
+        (selectionSync || !['idle', 'completed', 'cancelled', 'running', 'blocked'].includes(state?.status)));
+    const ready = !locked && !readonly && !drafting && !['running', 'blocked'].includes(state?.status);
+    composer.render({ drafting, readonly, locked, agent: state, conversation: currentView === 'conversation', usage: usageState });
     document.querySelector('#closed-hint').hidden = state?.status !== 'closed';
     for (const button of document.querySelectorAll('#manage, #find, #pin, #rename, #export')) button.disabled = !state || selectionSync || actionPending;
-    const ready = state && !selectionSync && ['idle', 'completed', 'cancelled'].includes(state.status) && !actionPending;
-    document.querySelector('#prompt').disabled = !ready;
-    document.querySelector('#send').disabled = !ready || !document.querySelector('#prompt').value.trim();
-    document.querySelector('#cancel').hidden = !['running', 'blocked'].includes(state?.status);
-    document.querySelector('#cancel').disabled = actionPending || selectionSync;
-    document.querySelector('#start').disabled = document.querySelector('#create').disabled = actionPending || !connectionReady;
+    for (const button of document.querySelectorAll('#pin, #rename')) button.hidden = readonly;
+    for (const button of document.querySelectorAll('#start, #create, #quick-new')) button.disabled = actionPending || !connectionReady;
     document.querySelector('#archive').disabled = !state || !['idle', 'completed', 'cancelled', 'error'].includes(state.status) || actionPending || selectionSync;
-    document.querySelector('#archive').hidden = state?.status === 'closed';
-    for (const button of document.querySelectorAll('#permissions button')) button.disabled = actionPending || selectionSync;
-    const hint = document.querySelector('#composer-hint');
-    hint.textContent = selectionSync && selected ? '正在同步最新状态…' : state?.status === 'blocked' ? '等待上方操作审批' : state?.status === 'running' ? '代理正在执行任务' : state?.status === 'closed' ? '会话已关闭，历史记录仍可查看' : ready ? 'Ctrl+Enter 发送' : '选择一个可用会话';
-    hint.title = ready ? '支持 Markdown · Ctrl+Enter 发送' : hint.textContent;
-    document.querySelector('#preview-toggle').disabled = !ready;
-    for (const button of document.querySelectorAll('[data-usage-command]')) button.disabled = !ready || !state?.availableCommands?.some((item) => item.name === button.dataset.usageCommand);
+    document.querySelector('#archive').hidden = readonly || state?.status === 'closed';
+    for (const button of document.querySelectorAll('#permissions button')) button.disabled = actionPending || selectionSync || readonly;
+    for (const button of document.querySelectorAll('[data-usage-command]')) button.disabled = !ready || !state?.availableCommands?.some(item => item.name === button.dataset.usageCommand);
     resizeComposer();
 }
 function updatePreview() {
@@ -708,7 +728,9 @@ function updatePreview() {
     const toggle = document.querySelector('#preview-toggle');
     input.hidden = previewing;
     preview.hidden = !previewing;
-    toggle.textContent = previewing ? '编辑' : '预览';
+    const label = previewing ? '继续编辑' : 'Markdown 预览';
+    toggle.setAttribute('aria-label', label);
+    toggle.title = label;
     toggle.setAttribute('aria-pressed', String(previewing));
     if (previewing) preview.replaceChildren(renderMarkdown(input.value || '*暂无内容*', openMarkdownLink));
     resizeComposer();
@@ -766,6 +788,7 @@ function renderUsage(agent) {
         button.onclick = function queryReport() { return sendCommand(agent.id, name); };
         actions.append(button);
     }
+    actions.hidden = agent.origin === 'codex';
     container.replaceChildren(actions);
     const totals = usageSection('会话累计');
     totals.append(element('p', 'usage-note', session.fromReport ? `来自 /usage 报告${session.approximate ? ' · 缩写数字按估算显示' : ''}` : `${session.turns} 轮对话 · tokens`));
@@ -871,11 +894,8 @@ function renderSelectedAgent() {
         document.querySelector('#agent-title').textContent = agent.name;
         document.querySelector('#agent-title').title = agent.name;
         if (agent.status === 'error' && agent.error) showError(agent.error, 'session');
-        const effort = agent.configOptions?.find((item) => item.category === 'thought_level' || ['effort', 'thought_level'].includes(item.id));
-        const mode = permissionChoice(agent);
-        const modeLabel = mode?.options.find((option) => option.value === mode.currentValue)?.name || mode?.currentValue;
         const meta = document.querySelector('#agent-meta');
-        meta.textContent = [agent.provider === 'dsh' ? 'DeepSeek Harness' : agent.provider === 'claude' ? 'Claude Code' : 'Antigravity', modelLabel(agent), effort && `思考 ${effort.currentValue || '默认'}`, modeLabel && `权限 ${modeLabel}`].filter(Boolean).join(' · ');
+        meta.textContent = harnessLabel(agent.provider);
         meta.title = meta.textContent;
         const badge = document.querySelector('#agent-state');
         badge.hidden = false;
@@ -883,27 +903,9 @@ function renderSelectedAgent() {
         badge.title = states[agent.status] || agent.status;
         badge.setAttribute('aria-label', badge.title);
         badge.dataset.status = agent.status;
-        document.querySelector('#state-label').textContent = badge.title;
+        document.querySelector('#state-label').textContent = badge.title + (agent.origin === 'codex' ? ' · Codex 只读' : '');
         document.querySelector('#pin span').textContent = agent.pinned ? '取消置顶' : '置顶';
         usageState = agent.usage ?? usageSummary(agent);
-        const ring = document.querySelector('#context-ring');
-        const measured = Number.isFinite(usageState.context?.used) && Number.isFinite(usageState.context?.size) && usageState.context.size > 0;
-        ring.hidden = !measured;
-        if (measured) {
-            const percent = usageState.context.used / usageState.context.size * 100;
-            ring.style.setProperty('--occupied', Math.min(100, percent) + '%');
-            ring.textContent = Math.round(percent) + '%';
-            ring.title = '上下文占用 ' + percent.toFixed(1) + '% · ' + tokenText(usageState.context.used) + ' / ' + tokenText(usageState.context.size);
-            ring.setAttribute('aria-label', ring.title);
-        }
-        const session = usageState.session;
-        const strip = document.querySelector('#usage-strip');
-        const totals = Number.isFinite(session.totalTokens) ? `累计 ${session.approximate ? '约 ' : ''}${tokenText(session.totalTokens)} tokens` : '累计用量未返回';
-        const context = measured ? `上下文 ${(usageState.context.used / usageState.context.size * 100).toFixed(1)}%` : '上下文未返回';
-        if (strip.dataset.usage !== totals + context || !strip.childElementCount) {
-            strip.dataset.usage = totals + context;
-            strip.replaceChildren(element('span', '', totals), element('span', '', context));
-        }
         // Hidden tabs retain no heavy transcript/JSON DOM from another session.
         for (const view of ['conversation', 'usage', 'diagnostics']) {
             if (!viewKeys[view]?.startsWith(`${agent.id}:`)) {
@@ -926,12 +928,13 @@ async function refresh(loadLegacyHistory = false) {
     refreshing = request;
     try {
         const args = panelSyncArgs(state, selected, listRevision, loadLegacyHistory === true, selectionSync);
-        const result = await readPanelUpdate(params => invoke('panel_sync', { ...params, stable: true }, request.controller.signal), args);
+        const result = await readPanelUpdate(params => invoke('panel_sync', { ...params, stable: true, choices: true }, request.controller.signal), args);
         if (generation !== version || request.controller.signal.aborted) return;
+        if (result.defaultCwd) composer.bindWorkspace(result.ownerCwd, result.defaultCwd, true);
         if (result.agents) agents = result.agents;
         listRevision = result.revision;
         const visible = visibleAgents();
-        if (!visible.some((agent) => agent.id === selected)) {
+        if (!drafting && !visible.some((agent) => agent.id === selected)) {
             const next = visible[0]?.id;
             if (next !== selected) {
                 selectSession(next);
@@ -970,6 +973,8 @@ async function refresh(loadLegacyHistory = false) {
             if (selectionSync) rendered = '';
             selectionSync = false;
             renderSelectedAgent();
+        } else if (drafting) {
+            updateComposer();
         } else {
             state = undefined;
             rendered = '';
@@ -977,7 +982,7 @@ async function refresh(loadLegacyHistory = false) {
             document.querySelector('#agent-title').textContent = emptyTitle();
             document.querySelector('#agent-meta').textContent = '在会话列表中新建子代理';
             document.querySelector('#agent-state').hidden = true;
-            for (const id of ['conversation', 'usage', 'usage-strip', 'diagnostics', 'permissions']) document.getElementById(id).replaceChildren();
+            for (const id of ['conversation', 'usage', 'diagnostics', 'permissions']) document.getElementById(id).replaceChildren();
             for (const view of Object.keys(viewKeys)) delete viewKeys[view];
             document.querySelector('#permissions').hidden = true;
             delete document.querySelector('#permissions').dataset.key;
@@ -1057,7 +1062,7 @@ document.querySelector('#preview-toggle').onclick = function togglePreview() {
 };
 new ResizeObserver(resizeComposer).observe(document.querySelector('#composer'));
 document.querySelector('#prompt').onkeydown = function submitShortcut(event) {
-    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !document.querySelector('#send').disabled) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !document.querySelector('#send').disabled) {
         event.preventDefault();
         document.querySelector('#composer').requestSubmit();
     }
@@ -1075,8 +1080,12 @@ for (const button of document.querySelectorAll('[data-filter]')) button.onclick 
     updateComposer();
     void refresh();
 };
+for (const button of document.querySelectorAll('[data-open-view]')) button.onclick = () => {
+    document.querySelector('[data-view="' + button.dataset.openView + '"]').click();
+};
 for (const button of document.querySelectorAll('[data-view]')) button.onclick = function changeView() {
     const changed = currentView !== button.dataset.view;
+    if (changed) composer.dismiss();
     currentView = button.dataset.view;
     for (const item of document.querySelectorAll('[data-view]')) item.setAttribute('aria-pressed', String(item === button));
     document.querySelector('#conversation').hidden = button.dataset.view !== 'conversation';
@@ -1093,18 +1102,17 @@ document.querySelector('#start').onclick = () => document.querySelector('#create
 document.querySelector('#switch-filter').onclick = function switchWelcomeFilter() {
     document.querySelector(filter === 'current' ? '[data-filter="archive"]' : '[data-filter="current"]').click();
 };
-const sessionSetup = createSessionSetup(invoke);
+document.querySelector('#quick-new').onclick = () => document.querySelector('#create').click();
 document.querySelector('#create').onclick = function createAgent() {
     panelActions.closeDrawer();
-    return performAction(async function spawn() {
-        const agent = await sessionSetup.open(`子代理 ${agents.length + 1}`);
-        if (!agent) return;
-        filter = 'current';
-        document.querySelector('#search').value = '';
-        for (const item of document.querySelectorAll('[data-filter]')) item.setAttribute('aria-pressed', String(item.dataset.filter === filter));
-        selectSession(agent.id);
-        document.querySelector('[data-view="conversation"]').click();
-    });
+    filter = 'current';
+    document.querySelector('#search').value = '';
+    for (const item of document.querySelectorAll('[data-filter]')) item.setAttribute('aria-pressed', String(item.dataset.filter === filter));
+    selectSession(undefined, true);
+    document.querySelector('[data-view="conversation"]').click();
+    renderList();
+    promptField.focus();
+    void refresh();
 };
 document.querySelector('#cancel').onclick = function cancelAgent() {
     return performAction(async function cancel() { await invoke('agent_cancel', { id: selected }); });
@@ -1115,10 +1123,20 @@ document.querySelector('#archive').onclick = function archiveAgent() {
 document.querySelector('#composer').onsubmit = function sendPrompt(event) {
     event.preventDefault();
     const prompt = promptField.value.trim();
-    if (!prompt || document.querySelector('#send').disabled) return;
+    if (!prompt || document.querySelector('#send').disabled || state?.origin === 'codex' || (!drafting && !selected)) return;
     const id = selected;
     const draft = promptField.value;
     return performAction(async function send() {
+        if (!id) {
+            const agent = await composer.create(prompt);
+            drafts.delete(undefined);
+            if (!drafting) return;
+            agents = [...agents.filter(item => item.id !== agent.id), agent];
+            listRevision = undefined;
+            selectSession(agent.id);
+            renderList();
+            return;
+        }
         await invoke('agent_send', { id, prompt });
         if (drafts.get(id) === draft) drafts.delete(id);
         if (id !== selected || promptField.value !== draft) return;
@@ -1128,7 +1146,10 @@ document.querySelector('#composer').onsubmit = function sendPrompt(event) {
     });
 };
 if (app) {
+    app.ontoolinput = params => composer.bindWorkspace(params.arguments?.cwd);
+    app.ontoolresult = params => composer.bindWorkspace(params.structuredContent?.cwd);
     function updateHostContext(context) {
+        composer.bindWorkspace(context.cwd ?? context.workingDirectory);
         // Inline embeds need an initial height; full panels get it from the host.
         if (context.displayMode === 'inline') {
             const dimensions = context.containerDimensions;

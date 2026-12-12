@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { dshEnvironment, dshProfileKey, dshProvider, dshSession } from '../plugin/dsh.mjs';
+import { acquireDsh, dshEnvironment, dshProcess, dshProfileKey, dshProvider, dshSession } from '../plugin/dsh.mjs';
 import { nativeUsage, observeUsage, responseUsage } from '../plugin/dsh-usage.mjs';
 import { responseModels } from '../integrations/dsh/live-pi-ai.mjs';
 import { cacheHitRate, usageSummary } from '../plugin/usage.mjs';
-import { configureSession } from '../plugin/session-config.mjs';
+import { configureSession, nextConfiguration, sessionSettings, validateConfiguration } from '../plugin/session-config.mjs';
 import { restoreSession } from '../plugin/session-recovery.mjs';
 
 await mkdir(new URL('../.qa/', import.meta.url), { recursive: true });
@@ -67,6 +67,7 @@ const configOptions = [
     { category: 'thought_level', type: 'select', id: 'reasoning_effort', currentValue: '', options: [{ value: '' }, { value: 'high' }] }
 ];
 const methods = [];
+let currentOptions = structuredClone(configOptions);
 const pool = {
     acquire(handlers) {
         return {
@@ -77,9 +78,9 @@ const pool = {
                     for (const usage of [measured[0], partial]) handlers.onEvent('dock/dsh_usage', { usage });
                     return { stopReason: 'end_turn' };
                 }
-                const options = structuredClone(configOptions);
-                if (method === 'session/set_config_option') options[0].currentValue = params.value;
-                return { configOptions: options };
+                if (method === 'session/set_config_option') currentOptions.find(item => item.id === params.configId).currentValue = params.value;
+                else currentOptions = structuredClone(configOptions);
+                return { configOptions: structuredClone(currentOptions) };
             }
         };
     }
@@ -87,10 +88,23 @@ const pool = {
 const client = dshSession(pool, {});
 const session = await client.request('session/new', {});
 assert.deepEqual(session.configOptions[0].options.map(item => item.group), ['First', 'Second', 'Second']);
+assert.deepEqual(session.configOptions[0].options.map(item => item.modelProvider), ['openai', 'custom', 'custom']);
 const agent = { provider: 'dsh', cwd: root, sessionId: 'original', status: 'completed', configOptions: session.configOptions, events: [], client };
 await assert.rejects(configureSession(agent, { model: 'future' }), /同名/);
 await assert.rejects(configureSession(agent, { model: 'retired' }), /未提供/);
+await assert.rejects(configureSession(agent, { model: 'unique', modelProvider: 'openai' }), /未提供/);
+await assert.rejects(configureSession(agent, { model: opaque, modelProvider: 'custom' }), /不一致/);
+await assert.rejects(configureSession(agent, { modelProvider: 'custom' }), /requires/);
+for (const args of [{ cwd: root }, { worktreeRepo: root }, { provider: 'agy' }, { workMode: 'ptc' }, { permissionMode: 'read-only' }]) {
+    await assert.rejects(configureSession(agent, args), /agent_spawn/);
+}
 assert.deepEqual(methods, ['session/new']);
+assert.deepEqual(nextConfiguration(agent, { model: 'future', modelProvider: 'custom', thoughtLevel: '' }), { model: other, thoughtLevel: '' });
+assert.throws(() => nextConfiguration(agent, { model: 'future' }), /同名/);
+await configureSession(agent, { modelProvider: 'custom', model: 'future', thoughtLevel: 'high' });
+assert.equal(agent.configOptions[0].currentValue, other);
+assert.deepEqual(sessionSettings(agent), { modelProvider: 'custom', model: 'future', thoughtLevel: 'high' });
+await configureSession(agent, { thoughtLevel: '' });
 await configureSession(agent, { model: 'unique' });
 assert.equal(agent.configOptions[0].currentValue, separate);
 await configureSession(agent, { model: other });
@@ -98,7 +112,8 @@ await restoreSession(agent, () => client, () => {});
 assert.equal(agent.configOptions[0].currentValue, other);
 agent.configOptions[0].currentValue = 'future'; // Legacy journal with the provider stripped.
 await restoreSession(agent, () => client, () => {});
-assert.deepEqual(methods.slice(-3), ['initialize', 'session/resume', 'session/set_config_option']);
+assert.deepEqual(methods.slice(-4), ['initialize', 'session/resume', 'session/set_config_option', 'session/set_config_option']);
+assert.equal(sessionSettings(agent).thoughtLevel, '');
 assert.equal(agent.configOptions[0].currentValue, opaque);
 assert.equal(agent.status, 'completed');
 const result = await client.request('session/prompt', {});
@@ -107,4 +122,60 @@ assert.equal(cacheHitRate(result.usage), 80);
 assert.equal(result.usage.cachedWriteTokens, undefined);
 agent.events.push({ method: 'bridge/turn_end', params: result });
 assert.equal(cacheHitRate(usageSummary(agent).session), 80);
-console.log('DSH offline checks passed: native profile, isolation, grouped selectors, legacy resume, SSE, weighted usage');
+
+const provider = dshProvider(home);
+assert.deepEqual(dshProcess(provider).args, provider.args);
+assert.throws(() => dshProcess(provider, { workMode: '../unsafe' }), /workMode/);
+assert.throws(() => dshProcess(provider, { workMode: 'standard' }), /未安装/);
+assert.throws(() => validateConfiguration('dsh', { permissionMode: 'default' }, true), /not allowed/);
+assert.throws(() => validateConfiguration('agy', { workMode: 'minimal' }, true), /workMode/);
+assert.throws(() => validateConfiguration('claude', { model: 'a', modelProvider: 'route' }, true), /modelProvider/);
+assert.equal(dshProcess(provider, { permissionMode: 'danger-full-access' }).launchEnv.DSH_PERMISSION_MODE, 'danger-full-access');
+const presetDir = path.join(root, 'node_modules/@deepseek-ai/dsh-web-app/presets');
+await mkdir(presetDir, { recursive: true });
+for (const workMode of ['standard', 'minimal', 'ptc', 'cordis']) {
+    const file = path.join(presetDir, workMode + '.patch.yml');
+    await writeFile(file, '[]');
+    const launch = dshProcess(provider, { workMode, permissionMode: 'read-only' });
+    assert.ok(launch.args.includes(file));
+    assert.equal(launch.launchEnv.AGENT_DOCK_DSH_WORK_MODE, workMode);
+    assert.equal(launch.launchEnv.DSH_PERMISSION_MODE, 'read-only');
+}
+const launch = { workMode: 'standard', permissionMode: 'read-only' };
+await assert.rejects(dshSession(pool, {}, launch).request('session/new', {}), /未确认/);
+const stub = path.join(home, 'dsh-stub.mjs');
+await writeFile(stub, `
+    import { createInterface } from 'node:readline';
+    const send = message => process.stdout.write(JSON.stringify(message) + '\\n');
+    let serial = 0;
+    createInterface({ input: process.stdin }).on('line', line => {
+        const { id, method, params } = JSON.parse(line);
+        if (method !== 'session/new') return send({ id, result: {} });
+        const sessionId = String(++serial);
+        const workMode = process.env.AGENT_DOCK_DSH_WORK_MODE;
+        const permissionMode = params.wrong ? 'workspace-write' : process.env.DSH_PERMISSION_MODE;
+        send({ method: 'dock/dsh_launch', params: { sessionId, permissionMode, workMode } });
+        send({ id, result: { sessionId, cwd: process.cwd(), pid: process.pid } });
+    });
+`);
+const pools = {};
+const handles = [];
+async function open(cwd, settings, wrong = false) {
+    const handle = await acquireDsh({ root, command: process.execPath, args: [stub] }, cwd, { onEvent: assert.fail, onDisconnect: assert.fail }, pools, settings);
+    handles.push(handle);
+    return handle.request('session/new', { cwd, wrong });
+}
+try {
+    const [first, shared, directory, mode, permission] = await Promise.all([
+        open(home, launch), open(home, launch), open(root, launch),
+        open(home, { ...launch, workMode: 'minimal' }), open(home, { ...launch, permissionMode: 'workspace-write' })
+    ]);
+    assert.deepEqual(first.dshLaunch, launch);
+    assert.equal(first.pid, shared.pid);
+    assert.equal(directory.cwd, root);
+    assert.equal(new Set([first.pid, directory.pid, mode.pid, permission.pid]).size, 4);
+    await assert.rejects(open(home, launch, true), /未确认/);
+} finally {
+    await Promise.all(handles.map(handle => handle.stop()));
+}
+console.log('DSH offline checks passed: native launch, pool isolation, grouped selectors, legacy resume, SSE, weighted usage');

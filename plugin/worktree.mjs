@@ -5,13 +5,19 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 
-export async function createSessionWorktree(stateRoot, repository, id) {
-    if (typeof repository !== 'string' || !path.isAbsolute(repository) || (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(repository))) {
-        throw new Error('请选择本机 Git 仓库的绝对路径');
+export async function sessionDirectory(value, label = '工作目录') {
+    function localPath(target) {
+        return typeof target === 'string' && path.isAbsolute(target) && (process.platform !== 'win32' || /^[a-z]:[\\/]/i.test(target));
     }
+    if (!localPath(value)) throw new Error('请选择本机' + label + '的绝对路径');
+    const directory = await realpath(value).catch(() => null);
+    if (!localPath(directory) || !(await stat(directory)).isDirectory()) throw new Error(label + '不存在或不是本机目录');
+    return directory;
+}
+
+export async function createSessionWorktree(stateRoot, repository, id) {
+    const directory = await sessionDirectory(repository, 'Git 仓库');
     if (!/^[a-f\d-]{36}$/i.test(id)) throw new Error('Invalid worktree session id');
-    const directory = await realpath(repository).catch(() => null);
-    if (!directory || !(await stat(directory)).isDirectory()) throw new Error('Git 仓库目录不存在');
     const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name))), GIT_TERMINAL_PROMPT: '0' };
     async function git(cwd, args, timeout = 10000) {
         return (await run('git', ['-C', cwd, ...args], { env, windowsHide: true, timeout, maxBuffer: 128 * 1024 })).stdout.trim();

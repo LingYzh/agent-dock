@@ -1,0 +1,94 @@
+<section class="agent-pane" aria-label="会话预览" data-draft="true">
+    <header class="agent-header dv-stack dv-project" hidden>
+        <span class="signal" aria-hidden="true"></span>
+        <div class="identity">
+            <div class="state-line"><span id="agent-state" class="status-dot"></span><span id="state-label"></span></div>
+            <h2 class="dv-depth" id="agent-title"></h2>
+            <p id="agent-meta"></p>
+        </div>
+        <button class="icon-button" id="edit-title" title="重命名会话" aria-label="重命名会话"><i data-lucide="pencil"></i></button>
+    </header>
+    <div id="conversation" class="conversation" role="log" aria-label="会话消息" hidden></div>
+    <section id="assigned-tools" aria-label="Codex 主代理派工配置与用量（只读）" hidden></section>
+    <div class="launch">
+        <div id="intro">
+            <!-- beacon -->
+            <h2 class="dv-depth">新会话</h2>
+            <p><span>首条消息发出后 Harness 固定，</span><span>模型和推理强度随时可调。</span></p>
+        </div>
+        <form id="composer" class="composer dv-glass">
+            <label class="sr-only" for="prompt">输入消息</label>
+            <textarea id="prompt" rows="3" placeholder="输入任务或问题…" autofocus></textarea>
+            <div id="prompt-preview" class="prompt-preview markdown" aria-label="Markdown 预览" hidden></div>
+            <div class="composer-footer">
+                <div class="selectors" role="group" aria-label="会话配置">
+                    <button id="harness" type="button" class="choice" aria-haspopup="listbox"></button>
+                    <div class="model-settings" role="group" aria-label="模型和推理强度">
+                        <button id="model" type="button" class="choice" aria-haspopup="listbox"></button>
+                        <button id="effort" type="button" class="choice" aria-haspopup="listbox"></button>
+                    </div>
+                </div>
+                <div class="turn-stats" role="group" aria-label="本轮性能与上下文占用（演示数据）" hidden>
+                    <span class="metric" title="首字延时 · 从发送到首个回复字的时间（演示数据）">
+                        <span>首字</span><strong id="latency">—</strong><span>s</span>
+                    </span>
+                    <span class="metric" title="每秒输出的 token 数（演示数据）">
+                        <strong id="throughput">—</strong><span>TPS</span>
+                    </span>
+                    <button type="button" id="context-toggle" aria-expanded="false" aria-controls="usage-details" aria-label="查看上下文和缓存详情">
+                        <span id="context-ring" aria-label="上下文占用"></span>
+                    </button>
+                </div>
+                <div class="composer-actions">
+                    <button type="button" id="preview-toggle" class="icon-button" aria-label="Markdown 预览" title="Markdown 预览" aria-pressed="false"><i data-lucide="eye"></i></button>
+                    <button type="button" id="cancel" class="dv-button dv-stack" title="停止" aria-label="停止" hidden><i data-lucide="square"></i><span>停止</span></button>
+                    <button type="submit" id="send" class="dv-button dv-primary dv-stack" aria-label="发送" title="发送" disabled><i data-lucide="arrow-up"></i></button>
+                </div>
+            </div>
+        </form>
+        <div class="underbar">
+            <button type="button" class="quiet" id="worktree" aria-expanded="false" aria-controls="worktree-settings">
+                <i data-lucide="folder"></i><span></span><i data-lucide="chevron-down"></i>
+            </button>
+            <button type="button" class="quiet" id="mode" aria-haspopup="listbox" hidden></button>
+            <button type="button" class="quiet" id="preset" aria-haspopup="listbox" hidden></button>
+            <span class="feedback" role="status"></span>
+            <button type="button" id="example" class="quiet" title="填入示例" aria-label="填入示例"><i data-lucide="text-cursor-input"></i><span>填入示例</span></button>
+            <span class="keys">Enter 发送 · Shift + Enter 换行</span>
+        </div>
+        <div id="worktree-settings" class="dv-surface" hidden>
+            <div class="directory-heading">
+                <label for="repo">工作目录</label>
+                <button type="button" id="follow-owner" class="quiet">恢复所属会话目录</button>
+            </div>
+            <input id="repo" placeholder="输入绝对路径" spellcheck="false" autocomplete="off" aria-describedby="workspace-note">
+            <label><input type="checkbox" id="isolated"> 使用独立 Git worktree</label>
+            <p id="workspace-note"></p>
+        </div>
+    </div>
+    <p id="closed-hint" class="closed-hint" hidden>会话已关闭，历史记录仍可查看</p>
+</section>
+</main>
+<div id="choices" class="setup-options dv-stack dv-project" popover="manual">
+    <div class="picker-title">
+        <span></span>
+        <small id="preset-note" hidden>仅供预览，当前 ACP 尚未接入</small>
+    </div>
+    <div class="option-list" id="choice-list" role="listbox"></div>
+</div>
+<section id="usage-details" class="setup-options dv-stack dv-project" popover="auto" aria-label="上下文与缓存详情">
+    <div class="usage-body">
+        <div class="usage-heading">上下文窗口<small id="context-source">示例</small><strong id="used-percent"></strong></div>
+        <div class="usage-track" aria-hidden="true"><span></span></div>
+        <dl>
+            <div><dt>已用 / 总容量</dt><dd id="context-used"></dd></div>
+            <div><dt>剩余</dt><dd id="context-free"></dd></div>
+        </dl>
+        <div class="usage-heading">本轮缓存命中率<strong id="hit-rate"></strong></div>
+        <div class="usage-track cache" aria-hidden="true"><span></span></div>
+        <dl>
+            <div><dt>缓存读取 / 输入</dt><dd id="cache-read"></dd></div>
+            <div><dt>未命中</dt><dd id="cache-miss"></dd></div>
+        </dl>
+    </div>
+</section>

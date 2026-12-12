@@ -9,6 +9,8 @@ export function applySessionEvent(agent, event) {
     if (update?.sessionUpdate === 'usage_update') agent.contextUsage = update;
     if (['bridge/closed', 'bridge/archive_cleanup'].includes(event.method) && event.params?.archive) agent.archive = event.params.archive;
     if (event.method === 'bridge/session_updated') Object.assign(agent, event.params);
+    if (event.method === 'bridge/configuration_pending') agent.pendingConfiguration = event.params.pendingConfiguration;
+    if (event.method === 'bridge/configured' && event.params.confirmed) delete agent.pendingConfiguration;
     if (event.method === 'bridge/prompt') agent.preparation = false;
     agent.events.push(event);
 }
@@ -59,11 +61,11 @@ export class SessionStore {
     // list fields, and validate the index before deferring full JSON parsing.
     indexArchive(agent) {
         if (agent.status !== 'closed') return;
-        const { id, name, status, provider, owner, pinned, preparation, sessionId, cwd, worktree, archive } = agent;
+        const { id, name, status, provider, owner, origin, pinned, preparation, sessionId, cwd, worktree, archive } = agent;
         const file = path.join(this.index, id + '.json');
         try {
             const { size, mtimeMs } = statSync(this.file(id));
-            const summary = { id, name, status, provider, owner, pinned, preparation, sessionId, cwd, worktree, archive, savedCursor: agent.events.length };
+            const summary = { id, name, status, provider, owner, origin, pinned, preparation, sessionId, cwd, worktree, archive, savedCursor: agent.events.length };
             writeFileSync(file + '.tmp', JSON.stringify({ size, mtimeMs, summary }));
             renameSync(file + '.tmp', file);
         } catch (error) { console.warn('Archive index skipped:', error.code); }

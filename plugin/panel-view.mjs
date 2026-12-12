@@ -4,12 +4,14 @@ export function projectEvents(events, state) {
     const items = [];
     const tools = new Map();
     let assistant;
+    let settings;
     let thought;
     let turnStartLoaded = !state?.startCursor;
     let turnHasThought = false;
     for (const event of events || []) {
         const update = event.params?.update;
         if (event.method === 'bridge/prompt') {
+            settings = event.params.settings;
             if (thought) thought.streaming = false;
             assistant = undefined;
             thought = undefined;
@@ -31,6 +33,7 @@ export function projectEvents(events, state) {
             thought = undefined;
             if (!assistant) {
                 assistant = { type: 'assistant', id: `assistant-${event.seq ?? items.length}`, text: '', at: event.at };
+                if (settings) assistant.settings = settings;
                 items.push(assistant);
             }
             assistant.text += update.content?.text || '';

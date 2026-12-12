@@ -84,6 +84,7 @@ try {
     assert.equal(prefix.hasMore, true);
     assert.deepEqual((await call('agent_wait', { id: slow.id, after: 10, limit: 3 })).events, events.slice(10, 13));
     const first = await call('panel_sync', panelSyncArgs(undefined, slow.id));
+    assert.equal(first.defaultCwd, fixture);
     let loaded = first.agent;
     assert.equal(loaded.cursor, loaded.sourceCursor);
     assert.ok(loaded.events.length <= 200 && loaded.startCursor > 0);
