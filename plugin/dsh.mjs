@@ -27,7 +27,8 @@ export function dshEnvironment(root) {
         APPDATA: path.join(home, 'Roaming'), LOCALAPPDATA: path.join(home, 'Local'),
         TEMP: temp, TMP: temp, TMPDIR: temp, XDG_CACHE_HOME: path.join(root, 'cache'),
         npm_config_cache: path.join(root, 'npm-cache'), PNPM_HOME: path.join(root, 'pnpm'),
-        DSH_HOME: path.join(root, 'data')
+        DSH_HOME: path.join(root, 'data'),
+        NODE_USE_SYSTEM_CA: '1'
     };
 }
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { acquireDsh, dshEnvironment, dshProcess, dshProfileKey, dshProvider, dshSession } from '../plugin/dsh.mjs';
+import { agentEnvironment } from '../plugin/identity.mjs';
 import { nativeUsage, observeUsage, responseUsage } from '../plugin/dsh-usage.mjs';
 import { responseModels } from '../integrations/dsh/live-pi-ai.mjs';
 import { cacheHitRate, usageSummary } from '../plugin/usage.mjs';
@@ -18,7 +19,12 @@ for (const file of ['node_modules/node-win-x64/bin/node.exe', 'node_modules/@dee
     await writeFile(path.join(root, file), '');
 }
 assert.deepEqual(dshProvider(home).args, [path.join(root, 'node_modules/@deepseek-ai/dsh/lib/bin.js'), 'acp']);
+const parentSystemCA = process.env.NODE_USE_SYSTEM_CA;
 const env = dshEnvironment(root);
+assert.equal(env.NODE_USE_SYSTEM_CA, '1');
+assert.equal(env.NODE_TLS_REJECT_UNAUTHORIZED, undefined);
+assert.equal(process.env.NODE_USE_SYSTEM_CA, parentSystemCA);
+assert.equal(agentEnvironment().NODE_USE_SYSTEM_CA, undefined);
 for (const key of ['USERPROFILE', 'HOME', 'TEMP', 'TMP', 'LOCALAPPDATA', 'DSH_HOME', 'npm_config_cache']) {
     assert.ok(env[key].startsWith(root + path.sep));
 }
@@ -155,7 +161,7 @@ await writeFile(stub, `
         const workMode = process.env.AGENT_DOCK_DSH_WORK_MODE;
         const permissionMode = params.wrong ? 'workspace-write' : process.env.DSH_PERMISSION_MODE;
         send({ method: 'dock/dsh_launch', params: { sessionId, permissionMode, workMode } });
-        send({ id, result: { sessionId, cwd: process.cwd(), pid: process.pid } });
+        send({ id, result: { sessionId, cwd: process.cwd(), pid: process.pid, systemCA: process.env.NODE_USE_SYSTEM_CA } });
     });
 `);
 const pools = {};
@@ -171,6 +177,7 @@ try {
         open(home, { ...launch, workMode: 'minimal' }), open(home, { ...launch, permissionMode: 'workspace-write' })
     ]);
     assert.deepEqual(first.dshLaunch, launch);
+    assert.equal(first.systemCA, '1');
     assert.equal(first.pid, shared.pid);
     assert.equal(directory.cwd, root);
     assert.equal(new Set([first.pid, directory.pid, mode.pid, permission.pid]).size, 4);

@@ -83,6 +83,8 @@ npm install --ignore-scripts --save-exact --no-audit --no-fund node-win-x64@24.2
 
 Configure the private DSH ACP profile in `<home>\dsh\data\profiles\acp\cordis.patch.yml`. DSH reads credential references from its own `<home>\dsh\data\.env` or credential store. Use the [profile examples and migration notes](integrations/dsh/README.md) to choose providers, plugins and default model. Agent Dock starts the private CLI with `acp` and supplies an isolated home, cache and temporary directory. It no longer reads `responses.json` or generates provider overlays. Installations using the old file need a native profile before resuming those sessions.
 
+Agent Dock sets `NODE_USE_SYSTEM_CA=1` for the private DSH process. Node.js checks TLS certificates against both its bundled roots and the Windows certificate store. This supports HTTPS inspection when Windows trusts the inspecting proxy's root certificate. The setting is scoped to DSH and its child processes.
+
 After installing the runtime, restart the idle bridge and reopen the panel. Select **DeepSeek Harness** or use `agent_spawn` with `provider: "dsh"`. The picker shows the provider name on the right of each model. The `modelProvider` ID in the live model choices identifies the route. Supply that ID with `model`, or use the complete selector returned in `configOptions`. A bare model ID must identify exactly one route. DSH controls tool permissions.
 
 The optional DSH plugins provide online discovery for selected OpenAI-compatible endpoints and per-request usage reporting. Stock Pi AI can use explicit model lists or bundled catalogs. Cache hit rates use total cached reads divided by total input. Unknown counters stay unknown.

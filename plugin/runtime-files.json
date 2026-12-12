@@ -12,7 +12,7 @@
         "paths.mjs": "89db9b98120126d982dd6cfe699f9d7f856ba09e82ef8a8901124838baa8baf0",
         "environment.mjs": "19a57eef563d5ae837cfe9b468f9b5dbb32948d87b646d023dffeff8a07c8d83",
         "providers.mjs": "6d2ba298981d6275587388a8da6718c300960364c8022348ebbbdace6b61c34e",
-        "dsh.mjs": "343d1ee59fc07403509d4b3fe54a67689d76cb16b42e4667d17aab120eb11a90",
+        "dsh.mjs": "d1432b3d500e67765048666a2f8aff559071cdac46127367d3bbb1db25b28acb",
         "dsh-usage.mjs": "6af89d4b40bf2cfe2124c0b1ec2838e3c1d83b3e05400b3ad77b1960092e4ca6",
         "service.mjs": "15039ac44d7f4991e4ff6e4ff1a79cb916446f90381612ae354bd2d1c66cc84d",
         "dsh-launch.yml": "e876d906f2c139d656ff240fef4982cde90d86e50b6a05a2288efac8418f2c8f",
