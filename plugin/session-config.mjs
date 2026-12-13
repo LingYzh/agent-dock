@@ -103,6 +103,7 @@ function dshSelector(value, choices, restoring, provider) {
 // ACP session/new may return a retired currentValue alongside a newer list.
 // Do not surface dependent controls until a listed model has been confirmed.
 export function needsModelSelection(agent) {
+    if (agent?.recovery?.phase === 'needs_model') return true;
     const model = agent?.configOptions?.find(item => item.category === 'model' || item.id === 'model');
     if (!model || model.type !== 'select') return false;
     const catalog = values(model);

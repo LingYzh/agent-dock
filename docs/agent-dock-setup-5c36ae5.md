@@ -1,5 +1,7 @@
 # Agent Dock 跨设备配置交接
 
+> 本文仅用于复现历史快照。新安装或升级请使用 [Windows 安装与迁移指南](windows-setup.md)。
+
 本指南用于在 Windows x64 上安装开发快照 [5c36ae5](https://github.com/LingYzh/agent-dock/commit/5c36ae5c6db312ecc7201041c4683825302fdca1)。它与发布标签 `v1.1.0-beta.4` 显示相同的版本号，但标签指向较早的提交 `6a05ff5`。请按下文的提交号和运行时哈希验收。
 
 ## 交给目标设备上的 Agent

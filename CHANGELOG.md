@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 — 2026-12-13
+
+- **Migration** — The MCP server is now `agent_dock`. Replace `mcp__agy_acp_probe__` with `mcp__agent_dock__` in saved tool calls. The panel resource URI and existing session storage remain compatible.
+- Add optional isolated DeepSeek Harness (DSH) with native providers, work presets, Windows certificate trust and optional online model discovery and usage reporting.
+- Group DSH models by provider and filter by name or ID. Check the live catalog before resuming and sending. Retired routes require explicit reselection without replaying prompts.
+- Start with a draft and choose the harness before loading options. Support explicit working directories, separate Git worktrees and provider-confirmed configuration changes for the next turn. Parent-managed sessions are read-only in the panel.
+- Open long conversations at the latest messages and prefetch earlier history on upward scroll. Add rename, pin, per-session drafts, full-history search and navigation, copy and Markdown export.
+- Refresh the panel design, fix overlapping thought rows during virtual scrolling, and use one focus indicator for model search. Keep unavailable thought text separate from token counts.
+
 ## 1.1.0-beta.4 — 2026-11-17
 
 - Switch long sessions without waiting for the previous session's UI request. Show a bounded recent-window cache immediately, then revalidate the latest state and approvals.

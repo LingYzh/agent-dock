@@ -1,4 +1,4 @@
-name: Verify Windows beta
+name: Verify Windows
 on:
     push:
     pull_request:

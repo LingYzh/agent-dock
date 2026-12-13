@@ -25,7 +25,7 @@ function choices(agent) {
     return {
         model: (model?.options || []).map(item => ({
             value: item.value, title: item.name || item.value,
-            provider: dsh && (item.group || item.modelProvider)
+            provider: dsh && (item.group || item.modelProvider), providerId: item.modelProvider
         })),
         effort: (effort?.options || []).map(item => ({
             value: item.value, title: levels[item.value] || item.name || item.value, code: item.value
@@ -40,7 +40,7 @@ function configured(agent) {
     const options = choices(agent);
     const pending = agent.pendingConfiguration || {};
     return {
-        harness: agent.provider, options,
+        harness: agent.provider, options, reselect: agent.recovery?.phase === 'needs_model',
         model: pending.model ?? options.modelValue,
         effort: pending.thoughtLevel ?? options.effortValue,
         mode: pending.permissionMode ?? agent.permissionMode ?? options.modeValue,
@@ -204,11 +204,11 @@ export function createComposer({ invoke, performAction, update, showError }) {
                     unavailable[key] = '此 Harness 未提供相应选项。';
                 }
             }
-            if (drafting && needsModelSelection(draft.catalog)) unavailable.effort = '请先选择可用的模型。';
+            if (config.reselect || (drafting && needsModelSelection(draft.catalog))) unavailable.effort = '请先选择可用的模型。';
         }
         current = { config, started: !drafting, unavailable };
         const signature = JSON.stringify([agent?.id, agent?.origin, config.harness, config.model, config.effort, config.mode, config.preset,
-            config.options?.model.find(item => item.value === config.model)?.title, unavailable]);
+            config.options?.model, config.reselect, unavailable]);
         if (signature !== lastRender) {
             lastRender = signature;
             picker.dismiss();
@@ -231,7 +231,8 @@ export function createComposer({ invoke, performAction, update, showError }) {
         renderDirectory();
         const busy = !drafting && ['running', 'blocked'].includes(agent.status);
         const pending = !drafting && agent.pendingConfiguration;
-        const retry = drafting && draft.failed;
+        const reselect = !drafting && current.config.reselect;
+        const retry = drafting ? draft.failed : reselect && !current.config.options.model.length;
         input.disabled = readonly || locked;
         input.rows = drafting ? 3 : 2;
         input.placeholder = drafting ? '输入任务或问题…' : '发送后续指令…';
@@ -240,7 +241,7 @@ export function createComposer({ invoke, performAction, update, showError }) {
         setAvailability($('#cancel'), locked && '正在同步会话。', '停止');
         setAvailability($('#preview-toggle'), !input.value.trim() && '输入消息后即可预览 Markdown。', input.hidden ? '继续编辑' : 'Markdown 预览');
         const reason = locked ? '正在等待会话就绪。' : busy ? '请等待当前回复结束。' :
-            !input.value.trim() ? '请输入消息后再发送。' : drafting && !draft.config?.harness ? '请先选择 Harness。' :
+            reselect ? '请重新选择 DSH 模型。' : !input.value.trim() ? '请输入消息后再发送。' : drafting && !draft.config?.harness ? '请先选择 Harness。' :
             drafting && draft.request ? '正在读取选项。' : retry ? '请重新读取选项。' :
             drafting && !validPath(workspace()) ? '请填写工作目录的绝对路径。' :
             drafting && needsModelSelection(draft.catalog) ? '请先选择可用模型。' : '';
@@ -249,9 +250,9 @@ export function createComposer({ invoke, performAction, update, showError }) {
         $('#discard-pending').hidden = !pending || readonly;
         $('#discard-pending').disabled = locked;
         const hint = $('.feedback');
-        hint.classList.toggle('highlight', !!pending);
+        hint.classList.toggle('highlight', !!pending || reselect);
         hint.textContent = drafting && draft.request ? '正在读取选项…' : retry ? '读取失败' :
-            pending ? '新设置从下一条消息生效' : drafting && !draft.config?.harness && input.value.trim() ? '请选择 Harness' : '';
+            reselect ? '原模型或线路已变更，请重新选择模型' : pending ? '新设置从下一条消息生效' : drafting && !draft.config?.harness && input.value.trim() ? '请选择 Harness' : '';
         $('.turn-stats').hidden = drafting;
         if (!drafting) {
             const timing = usage?.timing;
@@ -283,7 +284,11 @@ export function createComposer({ invoke, performAction, update, showError }) {
     };
     $('#isolated').onchange = event => { draft.isolated = event.target.checked; update(); };
     $('#follow-owner').onclick = () => { delete draft.directory; directory.value = workspace(); update(); };
-    $('#retry-catalog').onclick = () => loadDraft(draft.config.harness, draft.retryModel);
+    $('#retry-catalog').onclick = () => {
+        if (view.drafting) return loadDraft(draft.config.harness, draft.retryModel);
+        const id = view.agent.id;
+        return performAction(() => invoke('panel_action', { action: 'catalog', id }));
+    };
     $('#discard-pending').onclick = () => {
         const id = view.agent.id;
         return performAction(() => invoke('panel_action', { action: 'configure', id, clearPending: true }));

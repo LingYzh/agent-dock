@@ -145,6 +145,7 @@ export function panelSync(registry, args = {}) {
         })) : agent.configOptions, availableCommands: (agent.availableCommands || []).map(({ name }) => ({ name })),
         contextUsage: args.stable ? undefined : agent.contextUsage, pendingPermissions: agent.client?.permissionSnapshots() || [],
         pinned: agent.pinned, preparation: agent.preparation, pendingConfiguration: agent.pendingConfiguration,
+        recovery: agent.recovery?.phase === 'needs_model' ? { phase: 'needs_model' } : null,
         error: args.stable ? agent.error?.slice(0, 2048) : agent.error, result: args.stable ? undefined : agent.result, events: latest?.events ?? events, cursor: next, sourceCursor: cursor, hasMore: next < cursor,
         ...(args.recent ? { startCursor: latest?.startCursor ?? after, usage } : {}),
         ...(args.compact ? { detailAvailable: true, historyWindow: true } : {}),

@@ -8,11 +8,12 @@ import { AcpClient } from './acp.mjs';
 import { AcpSessionPool } from './acp-pool.mjs';
 import { initializeParams } from './identity.mjs';
 import { providers, providerList } from './providers.mjs';
-import { acquireDsh, installedWorkModes } from './dsh.mjs';
+import { acquireDsh, installedWorkModes, dshProfileKey } from './dsh.mjs';
+import { createDshCatalog } from './dsh-catalog.mjs';
 import { configureSession, nextConfiguration, sessionDefaults, needsModelSelection, sessionSettings, validateConfiguration } from './session-config.mjs';
 import { stateRoot } from './paths.mjs';
 import { SessionStore, applySessionEvent } from './session-store.mjs';
-import { restoreSession, sessionParams } from './session-recovery.mjs';
+import { sessionParams } from './session-recovery.mjs';
 import { archiveSession } from './session-archive.mjs';
 import { panelSync } from './panel-sync.mjs';
 import { searchHistory, exportHistory } from './panel-history.mjs';
@@ -147,7 +148,7 @@ function snapshot(agent, after = 0, limit) {
         error: agent.error, events: agent.events.slice(after, end), cursor: end, sourceCursor: total, hasMore: end < total };
 }
 
-async function createClient(agent, replaying = false, launch = agent.dshLaunch) {
+async function createClient(agent, replaying = false, launch = agent.dshLaunch, resume) {
     const provider = providers[agent.provider];
     if (!provider) throw new Error('Unknown saved ACP provider');
     if (!provider.command) throw new Error('Antigravity CLI was not found. Install agy.exe or configure AGY_BIN / install.ps1 -AgyBin. Claude Code can be used independently.');
@@ -202,7 +203,7 @@ async function createClient(agent, replaying = false, launch = agent.dshLaunch) 
     const pool = pools[agent.provider];
     const handlers = { onEvent, onPermission, onDisconnect };
     const client = agent.provider === 'dsh'
-        ? await acquireDsh(provider, agent.cwd, handlers, pools, launch)
+        ? await acquireDsh(provider, agent.cwd, handlers, pools, launch, resume)
         : pool ? pool.acquire(handlers)
         : new AcpClient(provider.command, agent.cwd, onEvent, { ...provider, onPermission });
     client.replaying = replaying;
@@ -227,24 +228,35 @@ async function applyConfiguration(agent, requested) {
 
 // ACP only advertises a model-dependent catalog after session/new. Keep
 // these short-lived probes out of the registry, journal and worktree manager.
-async function panelCatalog(args) {
+async function panelCatalog(args, owner, resume) {
     const provider = args.provider;
     if (typeof provider !== 'string' || !Object.hasOwn(providers, provider)) throw new Error('当前安装未配置所选 Harness');
-    const probe = { provider, cwd: fixture, status: 'starting', preparation: true };
+    const probe = { provider, cwd: owner?.cwd ?? fixture, status: 'starting', preparation: true };
     try {
-        probe.client = await createClient(probe, true);
+        probe.client = await createClient(probe, true, owner?.dshLaunch, resume);
         await probe.client.request('initialize', initializeParams());
         const session = await probe.client.request('session/new', sessionParams(probe), 60000);
         probe.sessionId = session.sessionId;
         probe.configOptions = session.configOptions;
-        await configureSession(probe, sessionDefaults(providers[provider], { model: args.model }));
+        if (!owner) await configureSession(probe, sessionDefaults(providers[provider], { model: args.model }));
         return { provider, configOptions: probe.configOptions, workModes: provider === 'dsh' ? installedWorkModes(providers.dsh.root) : undefined };
     } finally {
         await probe.client?.stop();
     }
 }
 
+const dshCatalog = createDshCatalog({
+    createClient, record, profile: () => dshProfileKey(providers.dsh.root),
+    probe: (agent, changed) => panelCatalog({ provider: 'dsh' }, agent, changed ? undefined : agent.client?.resume)
+});
+
 async function panelAction(args, signal) {
+    if (args.action === 'catalog' && args.id) {
+        const agent = agents.get(args.id);
+        if (agent?.provider !== 'dsh') throw new Error('请选择 DSH 会话。');
+        await dshCatalog.refresh(agent);
+        return { id: agent.id, cursor: agent.events.length };
+    }
     if (args.action === 'catalog') return panelCatalog(args);
     if (args.action === 'create') {
         if (typeof args.prompt !== 'string' || !args.prompt.trim() || !args.provider) throw new Error('请填写任务并选择 Harness');
@@ -323,7 +335,7 @@ async function invoke(name, args = {}, signal, manual = false) {
             agent.status = 'idle';
             agent.recovery = undefined;
             record(agent, 'bridge/session_ready', { sessionId: agent.sessionId, configOptions: agent.configOptions });
-            if (manual) return invoke('agent_send', { id: agent.id, prompt: args.prompt }, signal);
+            if (manual) return invoke('agent_send', { id: agent.id, prompt: args.prompt }, signal, true);
             return snapshot(agent);
         } catch (error) {
             agent.status = 'error';
@@ -366,6 +378,15 @@ async function invoke(name, args = {}, signal, manual = false) {
     if (name === 'panel_export') return exportHistory(agent, path.join(stateRoot, 'work/exports'));
     if (name === 'panel_detail') return panelDetail(agent, args);
     if (name === 'agent_get') return snapshot(agent, args.after || 0, args.limit);
+    if (agent.provider === 'dsh' && !manual && ['agent_configure', 'agent_send'].includes(name)) {
+        await dshCatalog.refresh(agent);
+        if (signal?.aborted) throw signal.reason;
+        if (agent.recovery?.phase === 'needs_model') {
+            if (name === 'agent_send') throw new Error('DSH 原模型或线路已变更，请重新选择模型后再发送。');
+            await dshCatalog.reselect(agent, args);
+            return snapshot(agent, agent.events.length);
+        }
+    }
     if (name === 'agent_configure') {
         if (['running', 'blocked'].includes(agent.status)) {
             const pendingConfiguration = nextConfiguration(agent, args);
@@ -512,8 +533,9 @@ server.listen(0, '127.0.0.1', async function ready() {
     // Independent providers can recover concurrently. Serialize each provider's
     // loads to keep its initialization and early notifications isolated.
     await Promise.all([...new Set(recovering.map(agent => agent.provider))].map(async provider => {
+        const startupCatalogs = new Map();
         for (const agent of recovering.filter(item => item.provider === provider)) {
-            try { await restoreSession(agent, createClient, record); }
+            try { await dshCatalog.recover(agent, startupCatalogs); }
             catch (error) { failSession(agent, error); }
         }
     }));

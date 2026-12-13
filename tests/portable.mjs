@@ -56,5 +56,6 @@ assert.equal(recoveryMessage([{ seq: 207, method: 'bridge/recovered', params: {}
 assert.equal(cacheHitRate({ inputTokens: 20, cachedReadTokens: 80, cachedWriteTokens: 0 }), 80);
 assert.equal(cacheHitRate({ inputTokens: 20, cachedReadTokens: 80 }), null);
 const mcp = JSON.parse(readFileSync(path.join(root, 'plugin/mcp.json'), 'utf8'));
-assert.deepEqual(mcp.mcpServers.agy_acp_probe.args, ['${PLUGIN_ROOT}/bootstrap.mjs']);
+assert.deepEqual(Object.keys(mcp.mcpServers), ['agent_dock']);
+assert.deepEqual(mcp.mcpServers.agent_dock.args, ['${PLUGIN_ROOT}/bootstrap.mjs']);
 console.log(JSON.stringify({ passed: true, portablePaths: true, precedence: true, optionalProviders: true, credentialBoundary: true, syntheticPagedHistory: true }));

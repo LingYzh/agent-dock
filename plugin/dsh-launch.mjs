@@ -5,8 +5,15 @@ export const inject = ['agents', 'permissionPresets'];
 
 export function apply(ctx) {
     const workMode = process.env.AGENT_DOCK_DSH_WORK_MODE;
+    const resume = process.env.AGENT_DOCK_DSH_RESUME && JSON.parse(process.env.AGENT_DOCK_DSH_RESUME);
+    delete process.env.AGENT_DOCK_DSH_RESUME;
     ctx.on('agent/created', async function confirmLaunch({ agent, source }) {
         if (!['startup', 'resume'].includes(source) || agent.session.header?.origin === 'subagent') return;
+        // ACP resolves the recorded route before accepting set_config_option.
+        // Only a user-selected, catalog-validated replacement may precede discovery.
+        if (source === 'resume' && resume?.sessionId === agent.id) {
+            agent.model.select({ provider: resume.provider, model: resume.model });
+        }
         const permissionMode = ctx.permissionPresets.current(agent.session);
         if (workMode) {
             const registry = ctx.get('agentPresets');

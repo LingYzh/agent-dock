@@ -8,5 +8,7 @@ Agent Dock is MIT licensed. Its lockfile pins external dependencies that are dow
 - `lucide`: UI icons, under its package license.
 - `marked` and `dompurify`: Markdown parsing and HTML sanitization.
 - `esbuild` and development-only `@resvg/resvg-js`: build tooling.
+- Chakra Petch Latin fonts are included under the [SIL Open Font License 1.1](docs/division-ui/fonts/LICENSE).
+- The DeepSeek icon is included under the [DeepSeek MIT license](docs/division-ui/composer-demo/icons/LICENSE-DeepSeek.txt). DSH and its provider dependencies are installed separately.
 
 For exact versions, integrity hashes and license metadata, inspect `plugin/package-lock.json` and the LICENSE files within the installed runtime's `node_modules`. Antigravity/AGY is installed and authenticated separately and is not included in this repository or release archive. Brand names identify compatibility and do not imply affiliation or endorsement.

@@ -6,7 +6,7 @@ param(
     [switch]$SkipPluginRegistration
 )
 $ErrorActionPreference = 'Stop'
-if ($env:OS -ne 'Windows_NT') { throw 'This beta supports Windows only.' }
+if ($env:OS -ne 'Windows_NT') { throw 'Agent Dock supports Windows only.' }
 $node = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
 if (-not $node) { throw 'Install Node.js 22 or newer (including npm), restart the terminal, then retry.' }
 $bootstrap = Join-Path $PSScriptRoot 'plugin/bootstrap.mjs'
@@ -52,4 +52,4 @@ if (-not $SkipPluginRegistration) {
     & $codex.Source plugin list --marketplace agent-dock --json
     if ($LASTEXITCODE -ne 0) { throw 'Plugin installation readback failed.' }
 }
-Write-Output 'Agent Dock beta is prepared. Refresh the desktop plugin connection. Authenticate your selected Agent separately before sending tasks.'
+Write-Output 'Agent Dock is prepared. Refresh the desktop plugin connection. Authenticate your selected Agent separately before sending tasks.'

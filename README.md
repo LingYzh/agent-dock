@@ -2,9 +2,9 @@
 
 Manage Antigravity, Claude Code and DeepSeek Harness as local ACP subagents from Codex desktop, with a shared conversation panel.
 
-**Windows beta · `1.1.0-beta.4` · MIT**
+**Windows · `1.2.0` · MIT**
 
-For the development snapshot with native DSH providers, follow the [cross-device setup guide for `5c36ae5` (中文)](docs/agent-dock-setup-5c36ae5.md). The marketplace commands below install the earlier tagged beta.
+[安装、升级与跨设备配置（中文）](docs/windows-setup.md) · [What's new](CHANGELOG.md) · [DSH provider setup](integrations/dsh/README.md)
 
 Agent Dock provides root tools to create, configure, prompt, inspect, cancel and close agents. Its panel displays conversations, received thought text, grouped tool calls, permission requests, usage and archives. Chats using the same installation share the same agents. Sessions survive bridge restarts when their provider supports recovery; interrupted tasks and approvals are never automatically replayed.
 
@@ -27,7 +27,7 @@ The panel can open before sign-in. Each provider is independent. Creating a sess
 In PowerShell:
 
 ```powershell
-codex plugin marketplace add https://github.com/LingYzh/agent-dock.git --ref v1.1.0-beta.4
+codex plugin marketplace add https://github.com/LingYzh/agent-dock.git --ref v1.2.0
 codex plugin add agent-dock@agent-dock
 ```
 
@@ -37,9 +37,15 @@ After installing or upgrading through the CLI, open the desktop's plugin list on
 
 In the current chat, open the right content panel's **+ → More tools → Agent Dock**. Clicking the plugin's management card opens plugin details instead of the agent panel. You can also mention Agent Dock in the chat and ask it to open the panel or create an agent.
 
+### Upgrading from beta.4
+
+Finish active turns and save unsent drafts before reloading. For a Git marketplace install, run the new ZIP's installer with the same home and state directories. A local checkout can keep its local marketplace and use `-SkipPluginRegistration` after rebuilding. Avoid installing both sources.
+
+The MCP server key changed from `agy_acp_probe` to `agent_dock`. Update saved tool references, for example `mcp__agent_dock__agent_list`. Method names, the panel resource URI and stored sessions are unchanged. If the old tool prefix remains after refreshing the plugin, fully quit and reopen Codex.
+
 ## Check the environment / choose another drive
 
-Download and extract the [GitHub prerelease](https://github.com/LingYzh/agent-dock/releases/tag/v1.1.0-beta.4), or clone this repository at that tag. Run inside the extracted/cloned directory:
+Download and extract the [GitHub release](https://github.com/LingYzh/agent-dock/releases/tag/v1.2.0), or clone this repository at that tag. Run inside the extracted/cloned directory:
 
 ```powershell
 # Read-only environment report; no Agent prompts or authentication checks.
@@ -85,7 +91,9 @@ Configure the private DSH ACP profile in `<home>\dsh\data\profiles\acp\cordis.pa
 
 Agent Dock sets `NODE_USE_SYSTEM_CA=1` for the private DSH process. Node.js checks TLS certificates against both its bundled roots and the Windows certificate store. This supports HTTPS inspection when Windows trusts the inspecting proxy's root certificate. The setting is scoped to DSH and its child processes.
 
-After installing the runtime, restart the idle bridge and reopen the panel. Select **DeepSeek Harness** or use `agent_spawn` with `provider: "dsh"`. The picker shows the provider name on the right of each model. The `modelProvider` ID in the live model choices identifies the route. Supply that ID with `model`, or use the complete selector returned in `configOptions`. A bare model ID must identify exactly one route. DSH controls tool permissions.
+After installing the runtime, restart the idle bridge and reopen the panel. Select **DeepSeek Harness** or use `agent_spawn` with `provider: "dsh"`. The picker groups models by provider. Search by provider, model name or ID. The `modelProvider` ID in the live model choices identifies the route. Supply that ID with `model`, or use the complete selector returned in `configOptions`. A bare model ID must identify exactly one route. DSH controls tool permissions.
+
+Opening or refreshing an idle DSH conversation checks the current catalog. The bridge also checks before recovery, configuration and follow-up prompts. When a route disappears or a connected host's profile changes, select a model explicitly to resume the same conversation. The panel retains the draft and history. Selecting a new provider allows subsequent prompts to include the existing conversation context. Archived sessions are left untouched.
 
 The optional DSH plugins provide online discovery for selected OpenAI-compatible endpoints and per-request usage reporting. Stock Pi AI can use explicit model lists or bundled catalogs. Cache hit rates use total cached reads divided by total input. Unknown counters stay unknown.
 
@@ -106,7 +114,9 @@ Pass these arguments to `agent_spawn`. Omitted options retain the existing insta
 
 Pass the parent chat's working directory explicitly as `cwd` to work on its files. If both directory arguments are omitted, the shared fixture directory remains the default. DSH with no `workMode` uses the installed ACP tool set. Explicit work modes load the corresponding native preset from the installed DSH distribution without starting a web server. The bridge requires DSH to confirm the requested launch settings on creation and recovery. **DSH danger-full-access allows commands and writes without normal approvals.** Use elevated modes only with explicit authorization.
 
-Use `agent_configure` with the session `id` to update mutable settings. During a turn or approval wait, updates accumulate in `pendingConfiguration`. The current request keeps its original settings. The next `agent_send` checks the pending model, effort and permission mode with ACP before sending the message. A failure prevents sending and leaves the pending changes visible. Read `agent_get` for confirmed values, then correct the settings or use `clearPending: true` to discard pending changes. This does not undo settings already confirmed by the provider.
+Use `agent_configure` with the session `id` to update mutable settings. During a turn or approval wait, updates accumulate in `pendingConfiguration`. The current request keeps its original settings. The next `agent_send` checks the pending model, effort and permission mode with ACP before sending the message. A failure prevents sending. Read `agent_get` for confirmed values, then correct the settings or use `clearPending: true` to discard pending changes. This does not undo settings already confirmed by the provider.
+
+When DSH reports `recovery.phase = "needs_model"`, stale pending settings are cleared. Select an available model with `agent_configure`, check the new reasoning levels, then send explicitly. For sessions managed by the parent, make this selection from the parent.
 
 ## Use
 
@@ -131,7 +141,7 @@ Use `agent_configure` with the session `id` to update mutable settings. During a
 
 ## Upgrade, migration and uninstall
 
-This installation is pinned to the beta tag. To upgrade, extract the newer release and run its `./install.ps1`. The installer checks that the target tag exists and re-registers the existing `agent-dock` source only when it is the official project Git URL. A different source with the same marketplace name requires explicit resolution; it is not removed automatically. New runtime versions use separate folders; state stays outside them.
+This installation is pinned to the release tag. To upgrade, extract the newer release and run its `./install.ps1`. The installer checks that the target tag exists and re-registers the existing `agent-dock` source only when it is the official project Git URL. A different source with the same marketplace name requires explicit resolution; it is not removed automatically. New runtime versions use separate folders; state stays outside them.
 
 For a manual tag change, first remove the **marketplace registration**, then add the new tag and run `codex plugin add agent-dock@agent-dock` again. Removing a marketplace registration is separate from deleting session data. A `main` source can track repository changes with `codex plugin marketplace upgrade agent-dock`; use tagged releases for reproducibility.
 
@@ -198,7 +208,7 @@ Build from the full checkout. The panel and [design handbook](docs/division-ui/R
 
 Commit the built `plugin/panel.html` and `plugin/runtime-files.json` together with source changes. The first-use launcher needs these generated files; it does not compile frontend source on the user's computer. Runtime installation ignores npm lifecycle scripts. Node and pinned dependencies are required; this is not an offline standalone executable.
 
-Tests use synthetic ACP peers and an empty profile. They do not send paid model prompts. A successful clean install verifies the launcher, registry, MCP tools/resource, error messages and isolated paths; it does not prove that every user's Agent login, subscription model catalog or desktop version will work. Only Windows is supported and tested in this beta.
+Tests use synthetic ACP peers and an empty profile. They do not send paid model prompts. A successful clean install verifies the launcher, registry, MCP tools/resource, error messages and isolated paths; it does not prove that every user's Agent login, subscription model catalog or desktop version will work. This release supports Windows only.
 
 ## License
 

@@ -45,7 +45,7 @@ let service;
 try {
     // Exercise the declared launcher from an unrelated directory. This tests
     // the bootstrap, while native Codex discovery tests host path expansion.
-    const { mcpServers: { agy_acp_probe: launch } } = JSON.parse(await readFile(path.join(plugin, 'mcp.json'), 'utf8'));
+    const { mcpServers: { agent_dock: launch } } = JSON.parse(await readFile(path.join(plugin, 'mcp.json'), 'utf8'));
     await client.connect(new StdioClientTransport({
         command: launch.command,
         args: launch.args.map(arg => arg.replace('${PLUGIN_ROOT}', () => plugin)),
@@ -80,10 +80,15 @@ try {
     const panel = await client.callTool({ name: 'open_panel', arguments: {} });
     assert.ok(!panel.isError);
     assert.deepEqual(panel.structuredContent.agents, []);
-    const html = await client.readResource({ uri: 'ui://agy-acp-probe/panel-v2.html' });
+    const entry = tools.tools.find(tool => tool.name === 'open_panel');
+    const uri = entry._meta.ui.resourceUri;
+    assert.equal(uri, 'ui://agy-acp-probe/panel-v2.html');
+    assert.equal(entry._meta['openai/outputTemplate'], uri);
+    const html = await client.readResource({ uri });
     assert.match(html.contents[0].text, /status-message/);
     assert.match(html.contents[0].text, /id="history-dialog"/);
-    assert.match(html.contents[0].text, /model-provider/);
+    assert.match(html.contents[0].text, /provider-group/);
+    assert.match(html.contents[0].text, /model-filter/);
     assert.match(html.contents[0].text, /id="assigned-tools"/);
     assert.doesNotMatch(html.contents[0].text, /id="session-setup"/);
     const result = { passed: true, emptyProfile: true, missingAgyActionable: true, noLoginOrCCSRequiredForPanel: true, customPathWithSpacesAndUnicode: true, installIdempotent: true, liveSessions: 0, promptsSent: 0 };

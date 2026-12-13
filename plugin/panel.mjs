@@ -710,7 +710,7 @@ function updateComposer() {
     const readonly = state?.origin === 'codex';
     const locked = !connectionReady || actionPending || (!drafting &&
         (selectionSync || !['idle', 'completed', 'cancelled', 'running', 'blocked'].includes(state?.status)));
-    const ready = !locked && !readonly && !drafting && !['running', 'blocked'].includes(state?.status);
+    const ready = !locked && !readonly && !drafting && state?.recovery?.phase !== 'needs_model' && !['running', 'blocked'].includes(state?.status);
     composer.render({ drafting, readonly, locked, agent: state, conversation: currentView === 'conversation', usage: usageState });
     document.querySelector('#closed-hint').hidden = state?.status !== 'closed';
     for (const button of document.querySelectorAll('#manage, #find, #pin, #rename, #export')) button.disabled = !state || selectionSync || actionPending;
@@ -919,6 +919,17 @@ function renderSelectedAgent() {
     updateComposer();
     renderActiveView();
 }
+async function refreshDshModels(agent) {
+    if (agent?.provider !== 'dsh' || !['idle', 'completed', 'cancelled'].includes(agent.status)) return;
+    const version = generation;
+    try {
+        const result = await invoke('panel_action', { action: 'catalog', id: agent.id });
+        if (version === generation && result.cursor > state?.cursor) await refresh();
+    } catch (error) {
+        if (version === generation) showError(error.message);
+    }
+}
+
 async function refresh(loadLegacyHistory = false) {
     clearTimeout(pollTimer);
     if (!connectionReady || !pageActive || document.hidden) return;
@@ -965,6 +976,7 @@ async function refresh(loadLegacyHistory = false) {
                 if (message) showMessage(message);
                 recoveryNoticeAfter = Math.max(recoveryNoticeAfter, agent.cursor);
             }
+            const checkModels = selectionSync || ['running', 'blocked', 'cancelling'].includes(state?.status);
             state = agent;
             const listed = agents.find(item => item.id === id);
             if (listed) listed.cursor = agent.sourceCursor ?? agent.cursor;
@@ -973,6 +985,7 @@ async function refresh(loadLegacyHistory = false) {
             if (selectionSync) rendered = '';
             selectionSync = false;
             renderSelectedAgent();
+            if (checkModels) void refreshDshModels(agent);
         } else if (drafting) {
             updateComposer();
         } else {
@@ -1045,7 +1058,10 @@ async function performAction(action) {
 }
 document.querySelector('#refresh').onclick = async function manualRefresh() {
     this.classList.add('updating');
-    try { await refresh(); }
+    try {
+        await refresh();
+        await refreshDshModels(state);
+    }
     finally { this.classList.remove('updating'); }
 };
 document.querySelector('#search').oninput = renderList;

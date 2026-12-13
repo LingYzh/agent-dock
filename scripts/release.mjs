@@ -8,7 +8,7 @@ const { version } = JSON.parse(await readFile(path.join(root, 'plugin/package.js
 export const runtimeFiles = [
     'package.json', 'package-lock.json', 'acp.mjs', 'acp-pool.mjs', 'ensure-service.mjs', 'bridge-lifetime.mjs', 'identity.mjs',
     'mcp.mjs', 'paths.mjs', 'environment.mjs', 'providers.mjs', 'dsh.mjs', 'dsh-usage.mjs', 'service.mjs',
-    'dsh-launch.yml', 'dsh-launch.mjs', 'dsh-preset.yml',
+    'dsh-launch.yml', 'dsh-launch.mjs', 'dsh-preset.yml', 'dsh-catalog.mjs',
     'session-config.mjs', 'session-store.mjs', 'session-recovery.mjs', 'session-archive.mjs',
     'panel.html', 'panel.mjs', 'panel-view.mjs', 'panel-sync.mjs', 'panel-state.mjs', 'panel-detail.mjs', 'panel-history.mjs', 'panel-actions.mjs', 'timeline-window.mjs', 'worktree.mjs',
     'session-setup.mjs', 'composer.mjs', 'panel-motion.mjs', 'usage.mjs', 'markdown.mjs', 'link-target.mjs',

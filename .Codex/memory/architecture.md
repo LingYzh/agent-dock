@@ -1,10 +1,16 @@
-# Public beta architecture
+# Agent Dock architecture
+
+## Windows 1.2.0
+
+- Use the [Windows installation guide](../../docs/windows-setup.md) for the stable release. Keep the pinned Git installer and the local development marketplace separate. The historical setup for commit `5c36ae5` is only for reproducing that snapshot.
+- When changing the MCP key, check the desktop app-server catalog after installation. Refreshing conversation data alone does not replace the tool catalog in an existing chat.
 
 ## Optional DeepSeek Harness
 
 - For the Windows development snapshot at `5c36ae5`, follow [the cross-device setup guide](../../docs/agent-dock-setup-5c36ae5.md). Its package version matches the earlier beta tag. Prepare with `-SkipPluginRegistration` and register the local checkout to keep the intended runtime.
 - Resolve the private Node executable and CLI under the installation's `dsh` directory. Start `acp` with an isolated profile, DSH home, caches and temporary directories. DSH owns provider configuration and credentials. Never generate provider patches or depend on a local proxy. Permission requests use the normal bridge queue.
-- Edit `<home>/dsh/data/profiles/acp/cordis.patch.yml` for the native ACP profile. The previous `responses.json` and `catalogs` are unused. Pool by native profile content and .env modification time so an edit applies to new sessions while prior sessions keep their process.
+- Edit `<home>/dsh/data/profiles/acp/cordis.patch.yml` for the native ACP profile. The previous `responses.json` and `catalogs` are unused. Pool by native profile content and .env modification time. Preserve active turns until idle.
+- `dsh-catalog.mjs` checks a fresh ACP catalog on recovery, panel selection, refresh and before idle configuration or follow-up prompts. A retired route or changed host requires explicit selection. DSH can append stale routes to resumed options, so validate against session/new first. The launch listener applies only an explicitly selected replacement to the matching session before resume discovery. Keep the original session ID and never replay a prompt. The shared picker groups by route ID and filters names and IDs locally.
 - Retain all ACP provider groups and opaque model selectors through setup, worktrees and `session/resume`. Bare IDs must be unambiguous. Only legacy DSH journals storing bare IDs restore via the original openai route. Empty reasoning effort is an offered provider default.
 - `provider` selects the harness. DSH `modelProvider` selects the native route paired with `model`. Return the group label and route ID separately. Use the exact live selector for changes and retained history.
 - For explicit DSH launch settings the bridge loads a Cordis listener through a local ACP overlay. `dsh-preset.yml` transfers global tools to the requested shipped preset when `workMode` is supplied. On resume mount the recorded preset and confirm the permission projection and composition through the session-scoped launch notification. Missing confirmation fails startup. Keep the unconfigured ACP launch path intact.
@@ -18,6 +24,7 @@
 ## Shared runtime and panel
 
 - The production composer and the approved handbook demo share controls, icons, disabled-state explanations, context details and style rules. Keep example catalogs and simulated replies out of the production build. Measure first visible answer time and whole-turn output throughput from journal timestamps. Keep missing counters unknown.
+- Keep relative positioning scoped to direct demo rows. Every row under `.timeline-window`, including thought disclosures, uses absolute offsets from the virtualizer. The model search wrapper owns the focus indicator for the whole field.
 - Record creation origin separately from the owner label. The parent uses model-visible agent tools. The app uses `panel_action` and `panel_manage`, which reject mutations of `codex` sessions in the service. Show a read-only toolbar for those sessions. Existing unmarked journals keep their previous interaction model.
 - Resolve the panel workspace from the open-panel input or host directory, then a single local MCP root, then the shared fixture. Only the first sync includes the default path. A draft override takes precedence and expires after creation. Do not infer a host directory from the bridge process location.
 
@@ -25,6 +32,7 @@
 - Build the panel from the complete checkout. `plugin/build.mjs` includes the handbook theme and licensed fonts before the panel-specific CSS. `panel-motion.mjs` coordinates reversible popovers and dialogs, accessibility preferences and the two display menus. Preferences contain only glass, contrast and motion flags. In a sandbox that denies storage they last for the current view.
 - Preserve session buttons by ID when the roster changes. Keep all shared background filters and projection clocks outside the virtual timeline. Reopening a tool on remount must not animate or fetch its output again. Only animate a disclosure in response to its summary being activated.
 - Public MCP configuration uses portable Agent Plugins `plugin.json` and `mcp.json`, Node, and `${PLUGIN_ROOT}/bootstrap.mjs`. The desktop build tested left this placeholder literal in legacy `.mcp.json`, which failed before startup when used as `cwd` and failed to load the script when used as argv. The portable manifest expands it; bootstrap resolves its files relative to its own URL. Do not add a developer workstation path to the package.
+- The single MCP server key is `agent_dock`. Codex builds the tool prefix from this key. Keep the existing panel resource URI and ACP provider IDs independent of the tool prefix. Registering an alias would duplicate the tool set.
 - The portable stdio schema does not accept Codex-specific timeouts. Prepare the runtime before first discovery via `install.ps1` to keep dependency downloads outside the host startup deadline.
 - A pinned-tag upgrade must re-register the existing project Git marketplace when the CLI rejects a changed ref as a different source. Verify the target tag first, and only replace the known project Git URL; never automatically remove a different marketplace with the same name. Runtime preparation and session state remain separate from registration.
 - Release acceptance for the plugin manifest must use the desktop app-server's MCP discovery and UI resource read against a fresh marketplace install. A direct SDK connection with an already resolved path misses manifest expansion errors. Native discovery and the visible current-chat sidebar are separate checks.
@@ -35,7 +43,7 @@
 - Provider settings belong to the installer. AGY uses native executable discovery; Claude uses its adapter and standard authentication/configuration. The source contains no subscription credentials or author configuration.
 - Default checks use synthetic transports. Clean-profile testing prepares dependencies in an isolated path and verifies protocol startup without Agent accounts or prompts. Real provider/model access and native desktop UI acceptance are separate evidence boundaries.
 
-## Beta verification
+## Release verification
 
 - Synthetic protocol, permission, recovery, timeline, link and portability checks pass.
 - Empty-user-profile bootstrap passes with no AGY executable, no publisher login/CC Switch settings and no model prompts. Custom paths containing spaces and Unicode, idempotent installation, authenticated bridge access and MCP tools/resources were checked.

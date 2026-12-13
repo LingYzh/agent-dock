@@ -69,7 +69,7 @@ export function dshSession(pool, handlers, launch) {
         if (method === 'session/prompt') calls = [];
         const opening = launch && ['session/new', 'session/resume', 'session/load'].includes(method);
         if (opening) confirmed = undefined;
-        const result = await request(method, params, timeout);
+        const result = await request(method, params, timeout ?? (method === 'initialize' ? 60000 : undefined));
         if (opening) {
             if (!confirmed || confirmed.sessionId !== (result.sessionId ?? params.sessionId) ||
                 confirmed.workMode !== launch.workMode || !dshModes.includes(confirmed.permissionMode) ||
@@ -113,7 +113,7 @@ export function installedWorkModes(root) {
     return dshWorkModes.filter(mode => existsSync(presetPath(root, mode)));
 }
 
-export function dshProcess(provider, launch) {
+export function dshProcess(provider, launch, resume) {
     const args = [...provider.args];
     const launchEnv = dshEnvironment(provider.root);
     if (launch?.permissionMode !== undefined) {
@@ -127,21 +127,26 @@ export function dshProcess(provider, launch) {
         launchEnv.AGENT_DOCK_DSH_WORK_MODE = launch.workMode;
         args.push('--patch', path.join(import.meta.dirname, 'dsh-preset.yml'), '--patch', preset);
     }
-    if (launch) args.push('--patch', path.join(import.meta.dirname, 'dsh-launch.yml'));
+    if (resume) launchEnv.AGENT_DOCK_DSH_RESUME = JSON.stringify(resume);
+    if (launch || resume) args.push('--patch', path.join(import.meta.dirname, 'dsh-launch.yml'));
     return { ...provider, args, launchEnv };
 }
 
-export async function acquireDsh(provider, cwd, handlers, pools, launch) {
+export async function acquireDsh(provider, cwd, handlers, pools, launch, resume) {
     const { root } = provider;
     // DSH derives its sandbox root from process.cwd(), even when ACP also
     // receives a per-session cwd. Never share a host across these boundaries.
-    const key = dshProfileKey(root) + JSON.stringify([cwd, launch?.permissionMode, launch?.workMode]);
+    const profile = dshProfileKey(root);
+    const key = profile + JSON.stringify([cwd, launch?.permissionMode, launch?.workMode, resume]);
     if (!pools[key]?.host) {
         await Promise.all(['tmp', 'profile', 'data'].map(dir => mkdir(path.join(root, dir), { recursive: true })));
         if (!pools[key]?.host) {
             for (const name of Object.keys(pools)) if (name.startsWith('dsh-') && !pools[name].host) delete pools[name];
-            pools[key] = new AcpSessionPool(dshProcess(provider, launch), cwd);
+            pools[key] = new AcpSessionPool(dshProcess(provider, launch, resume), cwd);
         }
     }
-    return dshSession(pools[key], handlers, launch);
+    const client = dshSession(pools[key], handlers, launch);
+    client.profile = profile;
+    client.resume = resume;
+    return client;
 }

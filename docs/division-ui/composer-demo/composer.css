@@ -239,17 +239,55 @@
 #choice-list .option-check { color: var(--accent); }
 #choice-list .option-check .ui-icon { width: 13px; height: 13px; }
 #choice-list small { font-size: 10px; font-weight: 400; margin-top: 0; }
-#choices[data-key="model"][data-harness="dsh"] { width: min(232px, calc(100vw - 30px)); }
-#choice-list .model-provider {
+#choices[data-key="model"][data-harness="dsh"] { width: min(326px, calc(100vw - 30px)); }
+.model-filter {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 8px 10px 0;
+    padding-inline: 8px;
+    background: #08131970;
+    border: 1px solid var(--line);
     color: var(--muted);
-    max-width: 46%;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    text-align: end;
 }
+.model-filter:focus-within { border-color: var(--accent); }
+@media (forced-colors: active) {
+    .model-filter:focus-within { outline: 2px solid Highlight; }
+}
+.model-filter input {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    font-size: 12px;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    border: none;
+}
+.model-filter input:focus-visible { outline: none; }
+.model-filter input::placeholder { color: var(--muted); }
+.model-empty { position: absolute; top: 84px; left: 15px; color: var(--muted); font-size: 12px; }
+#choice-list:has(.provider-group) {
+    align-content: start;
+    scroll-padding-top: 34px;
+}
+.provider-group { display: grid; gap: 5px; min-width: 0; }
+.provider-heading {
+    position: sticky;
+    top: -8px;
+    z-index: 3;
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 7px;
+    font: 12px var(--dv-display);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--dv-sheet) 42%, var(--bg));
+    overflow-wrap: anywhere;
+}
+.provider-heading small { color: var(--muted); }
 #choices[data-key="effort"] { width: min(152px, calc(100vw - 30px)); }
 #choice-list .level { font: 11px var(--dv-display); color: var(--muted); }
+/* Only the demo mounts rows directly. Virtual rows use absolute offsets. */
 .conversation > .timeline-row { position: relative; }
 #conversation { padding-top: 26px; }
 #conversation .message-label { flex-wrap: wrap; gap: 4px 10px; }
@@ -260,7 +298,6 @@
 #agent-meta { line-height: 18px; }
 #conversation .streaming { color: var(--muted); display: flex; gap: 8px; align-items: center; }
 .streaming .status-dot { margin: 0 3px; }
-.thought-row { position: relative; margin-bottom: 0; }
 .thought-row::before {
     content: "";
     position: absolute;

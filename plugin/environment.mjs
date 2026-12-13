@@ -86,7 +86,7 @@ export function environmentReport(settings, env = process.env) {
             claude: { adapter: 'Installed with Agent Dock', login: 'Not probed; uses your own Claude Code login, standard settings or provider environment variables. CC Switch is optional.' }
         },
         errors: [
-            ...(process.platform !== 'win32' ? ['This beta supports Windows only.'] : []),
+            ...(process.platform !== 'win32' ? ['Agent Dock supports Windows only.'] : []),
             ...(Number(process.versions.node.split('.')[0]) < 22 ? ['Node.js 22 or newer is required.'] : []),
             ...(!npm ? ['npm was not found beside Node or on PATH. Install Node.js including npm.'] : []),
             ...(settings.agyBin && !agy ? ['The configured AGY_BIN must point to an existing agy.exe.'] : [])

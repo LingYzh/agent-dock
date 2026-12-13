@@ -1,6 +1,6 @@
 {
     "name": "agent-dock",
-    "interface": { "displayName": "Agent Dock Beta" },
+    "interface": { "displayName": "Agent Dock" },
     "plugins": [
         {
             "name": "agent-dock",

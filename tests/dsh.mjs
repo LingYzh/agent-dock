@@ -7,8 +7,10 @@ import { agentEnvironment } from '../plugin/identity.mjs';
 import { nativeUsage, observeUsage, responseUsage } from '../plugin/dsh-usage.mjs';
 import { responseModels } from '../integrations/dsh/live-pi-ai.mjs';
 import { cacheHitRate, usageSummary } from '../plugin/usage.mjs';
-import { configureSession, nextConfiguration, sessionSettings, validateConfiguration } from '../plugin/session-config.mjs';
+import { configureSession, needsModelSelection, nextConfiguration, sessionSettings, validateConfiguration } from '../plugin/session-config.mjs';
 import { restoreSession } from '../plugin/session-recovery.mjs';
+import { createDshCatalog } from '../plugin/dsh-catalog.mjs';
+import { applySessionEvent } from '../plugin/session-store.mjs';
 
 await mkdir(new URL('../.qa/', import.meta.url), { recursive: true });
 const home = await mkdtemp(fileURLToPath(new URL('../.qa/dsh-check-', import.meta.url)));
@@ -122,6 +124,49 @@ assert.deepEqual(methods.slice(-4), ['initialize', 'session/resume', 'session/se
 assert.equal(sessionSettings(agent).thoughtLevel, '');
 assert.equal(agent.configOptions[0].currentValue, opaque);
 assert.equal(agent.status, 'completed');
+// Same display name and model ID on another provider must never permit a silent switch.
+const old = { ...agent, events: [{ method: 'bridge/prompt', params: { text: 'history' } }], pendingConfiguration: { thoughtLevel: 'high' } };
+let stopped = 0;
+old.client = { profile: 'a', async stop() { stopped++; } };
+let reads = 0;
+let override;
+const catalogs = createDshCatalog({
+    profile: () => 'a',
+    async probe() {
+        reads++;
+        const model = session.configOptions[0];
+        return { configOptions: [{ ...model, currentValue: other, options: model.options.slice(1) }] };
+    },
+    record(target, method, params, transition) {
+        Object.assign(target, transition);
+        applySessionEvent(target, { method, params });
+    },
+    createClient(target, replaying, launch, resume) {
+        override = resume;
+        return client;
+    }
+});
+for (const status of ['closed', 'running', 'blocked', 'configuring']) await catalogs.refresh({ ...old, status });
+assert.equal(reads, 0);
+await Promise.all([catalogs.refresh(old), catalogs.refresh(old)]);
+assert.equal(reads, 1);
+assert.equal(stopped, 1);
+assert.equal(old.pendingConfiguration, undefined);
+assert.ok(needsModelSelection(old));
+assert.equal(old.configOptions.length, 1);
+assert.equal(old.configOptions[0].currentValue, undefined);
+assert.equal(old.configOptions[0].options.length, 2);
+await assert.rejects(catalogs.reselect(old, { thoughtLevel: 'high' }), /重新选择/);
+await assert.rejects(catalogs.reselect(old, { model: opaque }), /未提供/);
+assert.equal(override, undefined);
+await catalogs.reselect(old, { modelProvider: 'custom', model: 'future' });
+assert.deepEqual(override, { sessionId: 'original', provider: 'custom', model: 'future' });
+assert.equal(old.sessionId, 'original');
+assert.equal(old.configOptions[0].currentValue, other);
+assert.equal(old.status, 'completed');
+assert.ok(!needsModelSelection(old));
+assert.equal(old.events.filter(item => item.method === 'bridge/prompt').length, 1);
+assert.ok(!methods.includes('session/prompt'));
 const result = await client.request('session/prompt', {});
 assert.equal(result.requests.length, 2);
 assert.equal(cacheHitRate(result.usage), 80);
