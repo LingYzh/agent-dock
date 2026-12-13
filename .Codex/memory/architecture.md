@@ -1,5 +1,28 @@
 # Agent Dock architecture
 
+## Planned 2.0 work
+
+Start with the [2.0 handoff](../../docs/agent-dock-2.0-plan.md#接手进度) and [decision record](../../docs/agent-dock-2.0-plan.md#设计动机与决策记录). The plan owns progress, scope and acceptance criteria. The notes starting at **Windows 1.2.0** below describe the earlier implementation and historical evidence. They do not establish 2.0 test results.
+
+### Migration boundaries
+
+| Area | 1.x baseline | Intentional 2.0 behavior and checks |
+| --- | --- | --- |
+| Service lifetime | The [managed bridge](../../plugin/service.mjs) stops five seconds after the final MCP lease closes. The standalone mode has no such timer. | Work and live approvals outlast the last client. Test with zero observers, then reconnect. Test idle cleanup separately. A Core restart must never replay a turn or permission decision. See T01 and T03. |
+| Authority | The bridge stamps non-manual sessions as `codex`. The panel checks origin, and `owner` is a display label. | Share reads and enforce creator-only writes in Core for every entry point. No desktop takeover or approval of external sessions. Prove CLI continuation across processes and verify actual MCP chat identity support. Two tasks sharing one default CLI identity have no demonstrated separation. See T02. |
+| Imported sessions | Older unmarked journals retain their original panel controls in 1.x. | Preserve the source. Without a trusted creator binding, import history as read-only. A working ACP resume, a visible Dock ID or an owner label cannot grant write access. See T04 and T10. |
+| Shared ACP timeout | [Pool cleanup](../../plugin/acp-pool.mjs) can fail the entire transport when the provider does not confirm closure of a timed-out turn. | Isolate a single timeout from sibling sessions. In P1 test a provider that ignores cancellation and close while a sibling streams. Record whether the timed-out task actually stopped. Do not report an unconfirmed stop as success. Process-wide failure is a separate case. See T03 and T05. |
+| Runtime and panel | The 1.x plugin bootstraps Node and serves the Codex panel. | Rust owns the independent Core, CLI and MCP. Keep the Codex panel alongside the Vue desktop. Preserve provider-specific runtimes, DSH native plugins and existing user configuration. Verify both frontends and a clean machine without system Node. See T07–T10. |
+
+Carry forward provider-confirmed settings, unknown usage fields, complete approvals, journal durability, worktree preservation, the MCP key and the UI resource URI. When a baseline test encodes one of the old behaviors above, keep the 1.x reference case and add a separate 2.0 expectation.
+
+The [six required scenarios](../../docs/agent-dock-2.0-plan.md#六组必测场景) are part of the phase acceptance criteria. Carry each unverified entry point forward in the plan's handoff. The [source study](../../docs/agent-dock-2.0-source-research.md) records rationale and upstream references only.
+
+- Keep connection lifetime, Core writer ownership, creator binding and turn controls separate. Resolve caller identity on every request. Check process identity again before Windows cleanup.
+- Persist acceptance, dispatch intent and result separately. A missing reply does not prove that a write was never sent. Check the original binding before returning a receipt.
+- Verify the current Provider binding before applying events. Confirm task termination independently of event delivery. Track contiguous consumption separately from the latest journal position.
+- Inspect the actual launch path and dependencies. Distinguish local repair and rollback from installing a recommended or newer combination.
+
 ## Windows 1.2.0
 
 - Use the [Windows installation guide](../../docs/windows-setup.md) for the stable release. Keep the pinned Git installer and the local development marketplace separate. The historical setup for commit `5c36ae5` is only for reproducing that snapshot.

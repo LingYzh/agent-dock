@@ -1,6 +1,14 @@
 # Agent Dock contributor instructions
 
-- Windows only. Node >=22. Runtime source is in plugin/. The Git marketplace at .agents/plugins/marketplace.json points to ./plugin.
+## Agent Dock 2.0 handoff
+
+- For 2.0 work, start with the [current handoff](docs/agent-dock-2.0-plan.md#接手进度), then read the [design decisions](docs/agent-dock-2.0-plan.md#设计动机与决策记录) and [migration boundaries](.Codex/memory/architecture.md#migration-boundaries). The plan defines the target. The 1.x implementation and test results describe the baseline.
+- Check `git status --short --branch` and the latest commit against the handoff before continuing the requested phase. If the plan is missing, check the checkout and revision before inferring 2.0 requirements from the plugin.
+- After each implementation batch, update the handoff in the plan with completed work, verification, unresolved issues and the next step. Keep one progress record. Record lasting architecture decisions in project memory.
+
+## Existing plugin and shared project rules
+
+- Windows only. The 1.x plugin requires Node >=22 and keeps its runtime source in plugin/. The Git marketplace at .agents/plugins/marketplace.json points to ./plugin.
 - Build: npm ci --prefix plugin --ignore-scripts; npm run build --prefix plugin; node scripts/release.mjs. Commit panel.html and runtime-files.json together. CI verifies generated output matches source.
 - Tests: npm test --prefix plugin. Clean setup: node plugin/verify-clean-install.mjs. No paid Agent prompts in default tests.
 - After changing plugin manifests, also install from an isolated marketplace and verify `open_panel` and its UI resource with the desktop app-server. An MCP SDK test alone does not exercise Codex's manifest handling.
