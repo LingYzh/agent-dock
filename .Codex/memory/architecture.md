@@ -2,7 +2,7 @@
 
 ## Planned 2.0 work
 
-Start with the [2.0 handoff](../../docs/agent-dock-2.0-plan.md#接手进度) and [decision record](../../docs/agent-dock-2.0-plan.md#设计动机与决策记录). The plan owns progress, scope and acceptance criteria. The notes starting at **Windows 1.2.0** below describe the earlier implementation and historical evidence. They do not establish 2.0 test results.
+Start with the [2.0 handoff](../../docs/agent-dock-2.0-plan.md#接手进度) and [decision record](../../docs/agent-dock-2.0-plan.md#设计动机与决策记录). The plan owns progress, scope and acceptance criteria. The notes starting at **Windows 1.3.0** below describe the earlier implementation and historical evidence. They do not establish 2.0 test results.
 
 ### Migration boundaries
 
@@ -25,6 +25,65 @@ The [six required scenarios](../../docs/agent-dock-2.0-plan.md#六组必测场�
 - Persist acceptance, dispatch intent and result separately. A missing reply does not prove that a write was never sent. Check the original binding before returning a receipt.
 - Verify the current Provider binding before applying events. Confirm task termination independently of event delivery. Track contiguous consumption separately from the latest journal position.
 - Inspect the actual launch path and dependencies. Distinguish local repair and rollback from installing a recommended or newer combination.
+
+## Windows 1.3.0
+
+The 1.3.0 plugin adds attachments to the 1.2.0 marketplace and state layout. Preserve the existing MCP key, panel URI and state directory. Include managed attachment copies when backing up session journals. Unsent upload IDs expire on bridge restart. See the [upgrade guide](../../docs/windows-setup.md) and [P5 checks](../../docs/multimodal-p5.md).
+
+## 1.x multimodal investigation
+
+See [attachment P0](../../docs/multimodal-p0.md) for the separate 1.x experiments. An ACP prompt describes one turn. Its attachment list cannot reconstruct the images in the next Provider request. Track inline image occurrences after processing, including tool results. Track file uploads and references separately. A cache hit, a compact event, or successful visual recall cannot establish transferred bytes. Preserve unknown values across route changes and distinguish measurements from forecasts. No attachment API has shipped.
+
+- Native file selection, paste and drop delivered matching bytes in Codex. Detect Files during dragover and read them on drop. The original path is unavailable. Reserve room for the JSON envelope under the 100,000-character bridge limit. A 48 KiB chunk encodes to 65,536 ASCII characters.
+- AGY aggregate upload traffic remained high after repeated attachments, compact and reload. Do not infer exact image bytes. Both tested CC Switch routes forwarded duplicate occurrences. DSH can re-upload expired files or fall back to inline data.
+- A bundled HTML page can contain literal closing tags inside scripts. Scope temporary test controls to the test workspace, anchor injection to the document end, syntax-check all scripts and verify exact restoration.
+
+## 1.x Harness networking
+
+- The MCP bridge may inherit different variables from a terminal. Check the actual ACP catalog and metered route when diagnosing timeouts. AGY's Cloud Code relay and DSH model discovery can both fail while a local Claude Code endpoint still works.
+- In the private service, prefer the current user's Windows manual proxy over inherited variables for all three Harnesses. Keep loopback direct, opt Node children into environment proxy support and refresh relay routing for remote requests. New DSH sessions use a separate pool on a proxy change without invalidating model selections. Existing child processes retain their startup environment. Do not change OS settings or persist proxy addresses in session logs.
+
+## 1.x attachments P3
+
+- [Native injection](../../docs/multimodal-p3.md) covers images, audio, video, PDF and text. Only images can auto-inline. The bridge advertises `attachmentContext.documents` separately from the raw ACP capabilities. Preserve paths when attached to an older bridge. Recheck the live adapter before dispatch.
+- Text is a separate marked UTF-8 prompt block. Omit echoed user text on these turns because adapters can split or combine the task and attachment. Preserve the task in `bridge/prompt`. PDF uses an original-byte embedded resource only for AGY and Claude with embedded context. DSH rejects embedded resources. Documents share the total inline limit and never consume the image budget. Claude document-only turns can still resend historical images. Match the latest user document against the active PDF in memory when there is no task text.
+
+## 1.x attachments P4 and P5
+
+- For workspace dispatch and declared returns, validate the final Windows path using a duplicate of the open handle and stream from the same object. Reject multiple hard links and a redirected workspace root. Allow per-file return failures while retaining rollback on journal failure.
+- Forward host cancellation through pre-commit preparation. Support keyed begin retries before the first write, exact retries of the most recent upload chunk and retrieval of the unconsumed finish receipt. Never retry a prompt automatically.
+- DSH may issue several HTTP attempts before reporting usage. Keep their image observations in request order, including unknown slots. Count normalized tokens only once and retain the last attempt for older readers.
+
+- [Recovery and compatibility](../../docs/multimodal-p5.md) bind unsent IDs to one bridge process. Acquire the state guard before sweeping stale upload parts. Include the upload epoch even in unchanged sync responses. Reject unsupported attachment requests on retained older bridges.
+- Verify managed copies before dispatch and historical reads. Cache successful historical digest checks by journal object and file identity. Move a turn's files before publishing its prompt and reverse completed moves on synchronous failure. Recovery never replays a prompt or an old approval.
+
+- Collect native assistant content before stripping media. Only a standalone `[[dock-file:relative/path]]` outside code fences or a local ACP resource link can trigger workspace capture. Keep collection per session and turn. Publish verified copies in a bridge-owned `bridge/attachments` event on successful completion, before turn end. Never recollect during replay.
+- Use the same historical identity for both directions. Model-facing `agent_download` reads aligned chunks from returned files in Codex-managed sessions. Panel saves use a native file chooser and an exclusive destination. Render PDF pages with the local Windows engine in a separate process after digest verification. The panel and model cannot supply a destination path.
+
+- [Parent dispatch and attachment library](../../docs/multimodal-p4.md) share the panel delivery planner and ACP encoder. An idle spawn omits prompt and attachments. An immediate spawn waits for provider configuration and file validation before publishing. Check bridge support before dispatch so a retained 1.x process cannot silently drop a first turn.
+- Keep pending uploads separated by panel and agent entry point. Resolve relative paths under the target session's canonical cwd. Resolve sent copies by Dock agent ID, prompt sequence and file ID. Copy into a fresh upload, verify history digests and clean up generated drafts on failure. Keep explicit uploads retryable.
+- List metadata only on demand. Cleanup requires explicit panel confirmation and a closed session. Only unlink the matching managed copy after verification. Keep journals and all other copies intact. The panel keeps verified preview bytes for a reused draft even if its source is later removed.
+- Put test profiles, temporary files, npm caches and isolated Codex installations on the workspace volume. In an isolated check, confirm the installed panel and the new tool schema before exercising synthetic ACP dispatch.
+
+## 1.x attachments P2
+
+- [Web development and validation](../../docs/multimodal-p2.md) uses an isolated bridge and offline ACP fixtures. Keep native Codex acceptance for the final build. Never share the generated launch file or the local state directory.
+- Opt-in AGY and Claude Code meters observe the outbound Harness request at separate loopback relays. Keep the upstream fixed in local settings, outside RPC, and persist only counters. AGY agent request IDs include the ACP UUID. Checkpoints and numeric Cloud Code session IDs do not identify a primary call. Claude Code can override an inherited endpoint from settings.json. Apply the relay to SDK session settings on creation and recovery. Match the session header and current user blocks, excluding auxiliary calls. Keep future budgets unknown when history can change. A downstream gateway may transform the payload again.
+- Keep DSH request observations separate from future history estimates. Match the stream, wire session ID and confirmed route. Count each inline occurrence after processing and distinguish file IDs and URLs. Auxiliary calls do not replace the last primary measurement. An unmeasured final call clears the display, while earlier evidence of image history still gates automatic delivery.
+- Manual attachment actions resolve the session, prompt sequence and file ID against the journal. Fetch preview bytes only on demand, validate the digest before rendering, and never interpret text as HTML. Reuse creates an independent, cancellable copy with fresh delivery defaults. Ordinary history sync carries metadata only.
+- Codex can reject both blob and data URLs for media even when a historical PNG works. For previews up to 8 MiB retry with a local data URL, then use the bundled Mediabunny decoder for audio and video. Keep decoded queues short, align playback to track timestamps and stop on close or reuse. Run the Web attachment suite normally, with `--restrict-media` and with `--block-media`. Verify actual playback in a fresh installed panel separately. Existing tabs may retain old code.
+- Draft thumbnails use serial local bitmap decoding and a small canvas per image. Reuse the verified historical preview bytes when available. Do not initiate media downloads during normal timeline sync. Grouping thumbnails separately from other files is visual only. Keep attachment references, progress updates and policy decisions indexed by the original draft order.
+- Attachment remove buttons use zero padding and a centered Lucide X. Default browser padding can push a text glyph off center inside the 22 px thumbnail button. Check image and file controls at rest and on hover in the Web attachment suite.
+
+## 1.x attachments P1
+
+- Reserve all explicitly inline images before evaluating automatic images in selection order. Preserve the original ACP block order. A manual override at the end of the list can displace an earlier automatic image. Path references and non-image media do not consume the image budget.
+- [P1 handoff](../../docs/multimodal-p1.md) covers the working tree. Keep app-only `panel_upload` separate from the send action. It uses 48 KiB slices with offset, SHA-256 and envelope checks. A successful send consumes opaque draft IDs once. Native filesystem paths and ACP data blocks are assembled in the service. The journal holds attachment metadata and the actual delivery mode.
+- Keep policy inputs independent of transport. The browser and service share `attachment-policy.mjs`. Recheck after actual session configuration, rejecting a different delivery mode from the panel preview. The full journal tracks possible image history incrementally, including structured tool results. With no provider-level measurement, preserve an unknown history value even after recovery or compaction. Never derive it by adding old file sizes or tokens. User preferences use binary MiB and allow explicit inline overrides.
+- The packaged runtime list must include all service imports. Verify the app-only tool with a clean MCP install, plus the panel and actual provider separately. The installed daily bridge can outlive a source change.
+- Validate the standalone Codex plugin, chat sidebar and desktop app-server separately. During the P1 upgrade, reopening the sidebar tab kept the old resource. A full Codex restart restored the file picker in that chat, and multi-file uploads matched both source hashes. Check the chat's MCP connection separately from the shared bridge. A missing file input in the DOM is distinct from a disabled button on an old bridge.
+
+- Run history, reuse and rollback checks under the bridge's actual Node executable as well as the shell's. On Windows, libuv 1.50 can omit the volume ID in lstat. Resolve it via an independent handle and keep the reader's full identity check. Use unlink for individual copies with Unicode paths. See [P5 validation](../../docs/multimodal-p5.md).
 
 ## Windows 1.2.0
 

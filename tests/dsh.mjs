@@ -227,6 +227,15 @@ try {
     assert.equal(directory.cwd, root);
     assert.equal(new Set([first.pid, directory.pid, mode.pid, permission.pid]).size, 4);
     await assert.rejects(open(home, launch, true), /未确认/);
+    const old = process.env.HTTPS_PROXY;
+    try {
+        process.env.HTTPS_PROXY = 'http://changed.invalid:3128';
+        assert.notEqual((await open(home, launch)).pid, first.pid);
+    } finally {
+        if (old === undefined) delete process.env.HTTPS_PROXY;
+        else process.env.HTTPS_PROXY = old;
+    }
+    assert.equal((await open(home, launch)).pid, first.pid);
 } finally {
     await Promise.all(handles.map(handle => handle.stop()));
 }

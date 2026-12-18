@@ -100,7 +100,8 @@ try {
         const runtime = await prepare(settings);
         if (args.includes('--install')) {
             await atomicJson(path.join(settings.home, 'settings.json'), {
-                state: settings.state, agyBin: settings.agyBin, claudePermissionMode: settings.claudePermissionMode
+                state: settings.state, agyBin: settings.agyBin, claudePermissionMode: settings.claudePermissionMode,
+                imageMeter: settings.imageMeter
             });
             // A tiny user-local pointer makes custom drives discoverable to plugins
             // launched by the desktop, without requiring system environment edits.

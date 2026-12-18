@@ -17,7 +17,8 @@ export function projectEvents(events, state) {
             thought = undefined;
             turnStartLoaded = true;
             turnHasThought = false;
-            items.push({ type: 'user', id: `user-${event.seq ?? items.length}`, text: event.params.text, at: event.at, ...(event.textRef && { refs: [event.textRef] }) });
+            items.push({ type: 'user', id: `user-${event.seq ?? items.length}`, text: event.params.text, at: event.at,
+                ...(event.params.attachments && { attachments: event.params.attachments, seq: event.seq }), ...(event.textRef && { refs: [event.textRef] }) });
         } else if (update?.sessionUpdate === 'agent_thought_chunk') {
             assistant = undefined;
             if (!thought) {
@@ -28,7 +29,15 @@ export function projectEvents(events, state) {
             thought.lastSeq = event.seq;
             if (event.textRef) (thought.refs ??= []).push({ ...event.textRef, end: thought.text.length, size: update.content.text.length });
             turnHasThought = true;
+        } else if (event.method === 'bridge/attachments') {
+            if (thought) thought.streaming = false;
+            thought = undefined;
+            assistant = undefined;
+            items.push({ type: 'assistant', id: 'returns-' + event.seq, seq: event.seq, at: event.at,
+                text: [event.params.attachments.length ? '返回文件' : '', ...event.params.warnings].filter(Boolean).join('\n\n'),
+                attachments: event.params.attachments });
         } else if (update?.sessionUpdate === 'agent_message_chunk') {
+            if (!update.content?.text) continue;
             if (thought) thought.streaming = false;
             thought = undefined;
             if (!assistant) {

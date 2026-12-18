@@ -137,7 +137,12 @@ export async function acquireDsh(provider, cwd, handlers, pools, launch, resume)
     // DSH derives its sandbox root from process.cwd(), even when ACP also
     // receives a per-session cwd. Never share a host across these boundaries.
     const profile = dshProfileKey(root);
-    const key = profile + JSON.stringify([cwd, launch?.permissionMode, launch?.workMode, resume]);
+    // Node reads proxy variables at process startup. A new route needs a new
+    // child, but it does not invalidate the user's confirmed model selection.
+    const route = createHash('sha256').update(JSON.stringify([
+        process.env.HTTP_PROXY, process.env.HTTPS_PROXY, process.env.NO_PROXY
+    ])).digest('hex');
+    const key = profile + route + JSON.stringify([cwd, launch?.permissionMode, launch?.workMode, resume]);
     if (!pools[key]?.host) {
         await Promise.all(['tmp', 'profile', 'data'].map(dir => mkdir(path.join(root, dir), { recursive: true })));
         if (!pools[key]?.host) {

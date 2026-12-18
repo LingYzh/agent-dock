@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { uploadFile, discardUpload } from './upload-client.mjs';
 
 const plugin = path.dirname(fileURLToPath(import.meta.url));
 const qa = path.resolve(plugin, '../.qa');
@@ -33,9 +34,10 @@ const prepared = JSON.parse(await node(['bootstrap.mjs', '--prepare']));
 assert.ok(prepared.runtime.startsWith(home));
 // Preparation must not write a user locator unless --install was explicitly used.
 await assert.rejects(readFile(path.join(local, 'AgentDock/installation.json')), { code: 'ENOENT' });
-await writeFile(path.join(home, 'settings.json'), JSON.stringify({ claudePermissionMode: 'bypassPermissions' }));
+await writeFile(path.join(home, 'settings.json'), JSON.stringify({ claudePermissionMode: 'bypassPermissions', imageMeter: { claude: false } }));
 const installed = JSON.parse(await node(['bootstrap.mjs', '--install']));
 assert.equal(JSON.parse(await readFile(path.join(home, 'settings.json'), 'utf8')).claudePermissionMode, 'bypassPermissions');
+assert.deepEqual(JSON.parse(await readFile(path.join(home, 'settings.json'), 'utf8')).imageMeter, { claude: false });
 assert.equal(JSON.parse(await readFile(path.join(local, 'AgentDock/installation.json'), 'utf8')).home, home);
 const firstMarker = await readFile(path.join(installed.runtime, '.ready.json'), 'utf8');
 assert.equal(JSON.parse(await node(['bootstrap.mjs', '--prepare'])).runtime, prepared.runtime);
@@ -53,7 +55,18 @@ try {
         env,
     }));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 16);
+    assert.equal(tools.tools.length, 19);
+    const download = tools.tools.find(tool => tool.name === 'agent_download');
+    assert.deepEqual(download.inputSchema.required, ['id', 'seq', 'fileId', 'offset']);
+    assert.equal(download.annotations.readOnlyHint, true);
+    const actions = tools.tools.find(tool => tool.name === 'panel_action').inputSchema.properties.action.enum;
+    assert.ok(actions.includes('save') && actions.includes('pdf'));
+    assert.deepEqual(tools.tools.find(tool => tool.name === 'agent_upload')._meta.ui.visibility, ['model']);
+    for (const name of ['agent_spawn', 'agent_send']) {
+        const options = tools.tools.find(tool => tool.name === name).inputSchema.properties;
+        assert.equal(options.attachments.maxItems, 16);
+        assert.equal(options.attachments.items.properties.path.type, 'string');
+    }
     assert.ok(tools.tools.find(tool => tool.name === 'agent_spawn').inputSchema.properties.provider.enum.includes('dsh'));
     const spawnOptions = tools.tools.find(tool => tool.name === 'agent_spawn').inputSchema.properties;
     const configureOptions = tools.tools.find(tool => tool.name === 'agent_configure').inputSchema.properties;
@@ -65,7 +78,7 @@ try {
     assert.equal(configureOptions.clearPending.type, 'boolean');
     assert.ok(!configureOptions.workMode && !configureOptions.cwd);
     for (const options of [spawnOptions, configureOptions]) assert.equal(options.modelProvider.type, 'string');
-    for (const name of ['panel_action', 'panel_manage', 'panel_search', 'panel_export']) {
+    for (const name of ['panel_action', 'panel_upload', 'panel_manage', 'panel_search', 'panel_export']) {
         assert.deepEqual(tools.tools.find(tool => tool.name === name)._meta.ui.visibility, ['app']);
     }
     const list = await client.callTool({ name: 'agent_list', arguments: {} });
@@ -73,6 +86,16 @@ try {
     assert.deepEqual(list.structuredContent.agents, []);
     service = JSON.parse(await readFile(path.join(home, 'state/.local.json'), 'utf8'));
     assert.equal(service.sessionConfig, true);
+    assert.equal(service.agentAttachments, true);
+    async function transfer(name, args) {
+        const response = await client.callTool({ name, arguments: args });
+        assert.ok(!response.isError, response.content[0].text);
+        return response.structuredContent;
+    }
+    const file = new File([new Uint8Array(100001)], 'bridge.bin');
+    const receipt = await uploadFile(file, transfer);
+    assert.equal(receipt.size, file.size);
+    await discardUpload(receipt.id, transfer);
     assert.equal((await fetch(service.url + '/health')).status, 401);
     const missing = await client.callTool({ name: 'agent_spawn', arguments: { provider: 'agy', name: 'missing provider test' } });
     assert.equal(missing.isError, true);

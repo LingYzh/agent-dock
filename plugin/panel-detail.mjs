@@ -46,7 +46,9 @@ function projectMessage(event) {
     if (method === 'bridge/prompt') {
         compact.params.text = value.text;
         if (params.settings) compact.params.settings = params.settings;
+        if (params.attachments) compact.params.attachments = params.attachments;
     }
+    else if (method === 'bridge/attachments') compact.params = { attachments: params.attachments, warnings: params.warnings };
     else if (method === 'bridge/error') compact.params.message = value.text;
     else if (method === 'bridge/recovered') compact.params = { recreated: params.recreated, interrupted: params.interrupted };
     else if (method === 'bridge/permission_resolved') compact.params = { optionKind: params.optionKind, outcome: { outcome: params.outcome?.outcome } };
@@ -57,6 +59,7 @@ function projectMessage(event) {
     } else if (params.update) {
         const { sessionUpdate, content } = params.update;
         compact.params.update = { sessionUpdate };
+        if (content?.mediaOmitted) compact.params.update.content = { mediaOmitted: true };
         if (text !== undefined) compact.params.update.content = { ...(content.type && { type: content.type }), text: value.text };
     }
     return compact;

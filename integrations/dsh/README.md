@@ -65,6 +65,7 @@ Pi AI 自带的部分目录随版本发布。需要在新建和恢复时读取�
 - 只为列在 `onlineModels` 中的路由拉取目录。可在路由下设置 `prefix` 与 `excludePrefixes`，仅保留文本模型。启用 `useFirstIfMissing: true` 后，新会话的默认 ID 如果下线，插件会选同一路由中第一个可用模型。显式指定的模型与恢复中的模型仍须匹配。
 - 选中线路的目录请求失败时会报错，其他失败线路会从本次列表中移除。切换回原生 Pi AI 时，删除 `llm-live` 插入项、`llm-pi-ai` 的禁用项和 `acp` 上的自定义 `inject`，将 `providers` 移回 `llm-pi-ai.config` 并按需填写 `models`。
 - 如需每轮输入、缓存与输出统计，可将 [dsh-usage.mjs](../../plugin/dsh-usage.mjs) 复制为同目录的 `dock-usage.mjs`，在 `insert` 列表中添加 `{ id: dock-usage, name: ./dock-usage.mjs }`。它读取 DSH 用量事件，在能匹配会话时优先使用 Responses 的终态计数。未报告的字段保留为未知。
+- [附件 P2](../../docs/multimodal-p2.md) 的图片实测需要更新上述副本并让 DSH 在空闲时重新加载。单独更新 Agent Dock 不会覆盖用户的 ACP profile。只有与 DSH 生成流和会话 ID 均匹配的 Responses 或原生 Messages 请求会产生图片统计。主请求与辅助请求分开处理。插件不输出请求正文、文件 ID 或网址。
 
 ## 旧会话迁移
 

@@ -16,5 +16,8 @@ export function agentEnvironment(source = process.env) {
         'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'CLOUDSDK_CONFIG',
         'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'
     ]);
-    return Object.fromEntries(Object.entries(source).filter(([name]) => allowed.has(name.toUpperCase())));
+    const env = Object.fromEntries(Object.entries(source).filter(([name]) => allowed.has(name.toUpperCase())));
+    // Node fetch (including DSH model discovery) otherwise ignores these variables.
+    if (Object.keys(env).some(name => /^https?_proxy$/i.test(name))) env.NODE_USE_ENV_PROXY = '1';
+    return env;
 }

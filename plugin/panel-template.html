@@ -31,6 +31,7 @@
             </div>
             <div class="header-actions">
                 <span class="connection" id="connection">正在连接</span>
+                <button class="icon-button" id="library-open" title="附件库" aria-label="附件库" hidden><i data-lucide="folder"></i></button>
                 <button class="icon-button" id="quick-new" title="新建会话" aria-label="新建会话"><i data-lucide="plus"></i></button>
                 <button class="icon-button" id="refresh" aria-label="刷新会话" title="刷新会话"><i data-lucide="refresh-cw"></i></button>
                 <button class="icon-button" id="appearance" aria-label="显示设置" title="显示设置" popovertarget="display-menu"><i data-lucide="sliders-horizontal"></i></button>
@@ -127,9 +128,24 @@
                         <p><span>首条消息发出后 Harness 固定，</span><span>模型和推理强度随时可调。</span></p>
                     </div>
                     <form id="composer" class="composer dv-glass">
+                        <input id="attach-input" type="file" multiple hidden>
+                        <div id="attachments" aria-label="待发送的附件" hidden>
+                            <div id="image-strip" role="group" aria-label="待发送图片" hidden></div>
+                            <div id="image-warnings" class="file-warning" role="status" hidden></div>
+                            <div id="file-list" hidden></div>
+                        </div>
+                        <button id="attach" type="button" class="icon-button" aria-label="添加文件" title="添加文件" disabled><i data-lucide="paperclip"></i></button>
                         <label class="sr-only" for="prompt">输入消息</label>
                         <textarea id="prompt" rows="3" placeholder="输入任务或问题…" disabled></textarea>
                         <div id="prompt-preview" class="prompt-preview markdown" aria-label="Markdown 预览" hidden></div>
+                        <details id="image-budget" hidden>
+                            <summary></summary>
+                            <div class="image-info">
+                                <div id="image-measured"></div>
+                                <div>本轮按原图估算。上次实测不计入下次预测，历史未知时自动改用路径。</div>
+                                <div>直接注入会把内容发给模型。路径只发送本机副本位置，读取受权限限制。</div>
+                            </div>
+                        </details>
                         <div class="composer-footer">
                             <div class="selectors" role="group" aria-label="会话配置">
                                 <button id="harness" type="button" class="choice" aria-haspopup="listbox"></button>
@@ -179,6 +195,7 @@
                 </div>
             </section>
         </main>
+        <div id="file-drop" hidden>松开以添加文件</div>
         <dialog id="rename-dialog" class="session-setup dv-stack dv-project" aria-labelledby="rename-title">
             <div class="dv-dialog-body">
                 <form id="rename-form">
@@ -195,6 +212,42 @@
                 <p id="history-status" role="status"></p>
                 <div id="history-results"></div>
                 <button id="more-hits" class="secondary dv-button dv-stack" hidden>更多结果</button>
+            </div>
+        </dialog>
+        <dialog id="attachment-library" class="session-setup dv-stack dv-project" aria-labelledby="library-title">
+            <div class="dv-dialog-body">
+                <div class="dialog-title">
+                    <h2 class="dv-depth" id="library-title">附件库</h2>
+                    <button type="button" data-dismiss class="icon-button" aria-label="关闭附件库"><i data-lucide="x"></i></button>
+                </div>
+                <div id="library-total"></div>
+                <details id="return-help" hidden>
+                    <summary>如何让子代理返回文件</summary>
+                    请让子代理将文件保存到工作目录，并在回复中单独写一行
+                    <code>[[dock-file:reports/result.pdf]]</code>。替换为实际相对路径，每个文件一行。
+                </details>
+                <p id="library-note" role="status"></p>
+                <div id="library-files"></div>
+                <div id="library-pages" hidden>
+                    <button type="button" class="secondary dv-button" id="library-prev">上一页</button>
+                    <span></span>
+                    <button type="button" class="secondary dv-button" id="library-next">下一页</button>
+                </div>
+            </div>
+        </dialog>
+        <dialog id="media-dialog" class="session-setup dv-stack dv-project" aria-labelledby="media-title">
+            <div class="dv-dialog-body">
+                <div class="dialog-title">
+                    <h2 class="dv-depth" id="media-title">附件详情</h2>
+                    <button data-dismiss class="icon-button" aria-label="关闭预览"><i data-lucide="x"></i></button>
+                </div>
+                <div id="media-meta"></div>
+                <div id="media-content"></div>
+                <div id="media-actions">
+                    <button id="media-save" type="button" class="secondary dv-button dv-stack" hidden>另存为…</button>
+                    <button id="media-reuse" type="button" class="secondary dv-button dv-stack" hidden>重新添加到草稿</button>
+                </div>
+                <div id="media-status" role="status"></div>
             </div>
         </dialog>
         <dialog id="copy-dialog" class="session-setup dv-stack dv-project" aria-labelledby="copy-title">

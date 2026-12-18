@@ -91,7 +91,9 @@ try {
     assert.equal(loaded.hasMore, false);
     assert.equal(loaded.usage.session.totalTokens, 6000);
     assert.equal(loaded.events[0].method, 'bridge/prompt');
-    assert.deepEqual(Object.keys(await call('panel_sync', panelSyncArgs(loaded, slow.id, first.revision))), ['revision']);
+    assert.ok(first.uploadEpoch);
+    assert.deepEqual(await call('panel_sync', panelSyncArgs(loaded, slow.id, first.revision)),
+        { revision: first.revision, uploadEpoch: first.uploadEpoch });
     const prior = await call('panel_sync', { id: slow.id, before: loaded.startCursor, recent: true, revision: first.revision });
     loaded = prependPanelHistory(loaded, prior.agent);
     assert.equal(prependPanelHistory(loaded, prior.agent), loaded, 'Duplicate backwards page is ignored');

@@ -25,6 +25,7 @@ export function installationSettings(env = process.env, overrides = {}) {
         state: path.resolve(overrides.state || env.AGENT_DOCK_STATE_DIR || settings.state || path.join(home, 'state')),
         agyBin: overrides.agyBin || env.AGY_BIN || settings.agyBin,
         claudePermissionMode: settings.claudePermissionMode,
+        imageMeter: settings.imageMeter,
         npmCache: path.join(home, 'npm-cache')
     };
 }

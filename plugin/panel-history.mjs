@@ -7,7 +7,13 @@ import { toolOutput } from './panel-view.mjs';
 // approval payloads, raw tool inputs and protocol envelopes stay in diagnostics.
 function entry(event) {
     const update = event.params?.update;
-    if (event.method === 'bridge/prompt') return { role: '你', text: event.params.text };
+    if (event.method === 'bridge/attachments') {
+        return { role: '返回文件', text: [...event.params.attachments.map(file => file.name), ...event.params.warnings].join('\n') };
+    }
+    if (event.method === 'bridge/prompt') {
+        const files = event.params.attachments?.map(file => file.name + (file.mode === 'inline' ? ' · 直接注入' : ' · 按需路径')) || [];
+        return { role: '你', text: [event.params.text, ...files].filter(Boolean).join('\n') };
+    }
     if (event.method === 'bridge/error') return { role: '错误', text: event.params.message };
     if (['agent_message_chunk', 'agent_thought_chunk'].includes(update?.sessionUpdate)) {
         return { role: update.sessionUpdate === 'agent_message_chunk' ? '助手' : '思考', text: update.content?.text || '', chunk: true };

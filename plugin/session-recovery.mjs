@@ -4,7 +4,14 @@ import { configureSession, savedConfiguration } from './session-config.mjs';
 export function sessionParams(agent) {
     // Let the adapter decide which modes are available for this user and host.
     // Creation and recovery both confirm the requested mode before any prompt.
-    return { cwd: agent.cwd, mcpServers: [] };
+    const params = { cwd: agent.cwd, mcpServers: [] };
+    // Claude Code applies settings.json after inherited environment variables.
+    // Override only this SDK session, including session/load after a restart.
+    if (agent.provider === 'claude' && agent.client?.imageMeterUrl) {
+        const env = { ANTHROPIC_BASE_URL: agent.client.imageMeterUrl };
+        params._meta = { claudeCode: { options: { settings: { env } } } };
+    }
+    return params;
 }
 
 export async function restoreSession(agent, createClient, record) {

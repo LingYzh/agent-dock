@@ -2,7 +2,7 @@
 
 Manage Antigravity, Claude Code and DeepSeek Harness as local ACP subagents from Codex desktop, with a shared conversation panel.
 
-**Windows · `1.2.0` · MIT**
+**Windows · `1.3.0` · MIT**
 
 [安装、升级与跨设备配置（中文）](docs/windows-setup.md) · [What's new](CHANGELOG.md) · [DSH provider setup](integrations/dsh/README.md)
 
@@ -27,7 +27,7 @@ The panel can open before sign-in. Each provider is independent. Creating a sess
 In PowerShell:
 
 ```powershell
-codex plugin marketplace add https://github.com/LingYzh/agent-dock.git --ref v1.2.0
+codex plugin marketplace add https://github.com/LingYzh/agent-dock.git --ref v1.3.0
 codex plugin add agent-dock@agent-dock
 ```
 
@@ -37,15 +37,17 @@ After installing or upgrading through the CLI, open the desktop's plugin list on
 
 In the current chat, open the right content panel's **+ → More tools → Agent Dock**. Clicking the plugin's management card opens plugin details instead of the agent panel. You can also mention Agent Dock in the chat and ask it to open the panel or create an agent.
 
-### Upgrading from beta.4
+### Upgrading to 1.3.0
 
 Finish active turns and save unsent drafts before reloading. For a Git marketplace install, run the new ZIP's installer with the same home and state directories. A local checkout can keep its local marketplace and use `-SkipPluginRegistration` after rebuilding. Avoid installing both sources.
 
-The MCP server key changed from `agy_acp_probe` to `agent_dock`. Update saved tool references, for example `mcp__agent_dock__agent_list`. Method names, the panel resource URI and stored sessions are unchanged. If the old tool prefix remains after refreshing the plugin, fully quit and reopen Codex.
+From 1.2.0, keep the same MCP server key and state directory. Fully quit and reopen Codex so the new bridge and panel load together. Re-add any unsent draft files after restarting.
+
+From beta.4, update saved tool references from `agy_acp_probe` to `agent_dock`, for example `mcp__agent_dock__agent_list`. Method names, the panel resource URI and stored sessions remain compatible.
 
 ## Check the environment / choose another drive
 
-Download and extract the [GitHub release](https://github.com/LingYzh/agent-dock/releases/tag/v1.2.0), or clone this repository at that tag. Run inside the extracted/cloned directory:
+Download and extract the [GitHub release](https://github.com/LingYzh/agent-dock/releases/tag/v1.3.0), or clone this repository at that tag. Run inside the extracted/cloned directory:
 
 ```powershell
 # Read-only environment report; no Agent prompts or authentication checks.
@@ -74,6 +76,12 @@ Advanced precedence:
 | AGY | Installer `-AgyBin` → `AGY_BIN` → home's `settings.json` → executable discovery |
 
 Environment variables must be visible to the desktop process; restart the desktop after changing them. No credentials belong in these settings files. Standard `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CONFIG_DIR` are passed to Claude when present; their values are never printed by the environment check.
+
+### Windows system proxy
+
+Antigravity, DSH and Claude Code use the current Windows user's manual HTTP/HTTPS proxy by default. It takes precedence over shell proxy variables. Turning the manual proxy off selects direct connections. The bridge passes bypass hosts through `NO_PROXY` and keeps loopback traffic, including local CC Switch and image meters, direct. It does not change Windows settings.
+
+The bridge checks for changes when opening an ACP client and forwarding a remote metered request. Existing CLI processes keep their launch environment. If a running session still uses a previous route, save your work and restart Codex when the bridge is idle. PAC/WPAD, SOCKS-only configurations and Windows-specific exceptions such as `<local>` are not translated. If the settings cannot be read, the bridge retains its previous environment.
 
 ## Optional DSH installation
 
@@ -111,6 +119,7 @@ Pass these arguments to `agent_spawn`. Omitted options retain the existing insta
 | `permissionMode` for Claude Code | `default`, `plan`, `acceptEdits`, `auto`, `bypassPermissions` | Yes, when offered |
 | `permissionMode` for DSH | `read-only`, `workspace-write`, `danger-full-access` | No |
 | `workMode` for DSH | `standard`, `minimal`, `ptc` or `cordis` for DSH development | No |
+| `prompt` and `attachments` | Either starts the first turn immediately. Omit both to configure an idle session. | Use `agent_send` for later turns |
 
 Pass the parent chat's working directory explicitly as `cwd` to work on its files. If both directory arguments are omitted, the shared fixture directory remains the default. DSH with no `workMode` uses the installed ACP tool set. Explicit work modes load the corresponding native preset from the installed DSH distribution without starting a web server. The bridge requires DSH to confirm the requested launch settings on creation and recovery. **DSH danger-full-access allows commands and writes without normal approvals.** Use elevated modes only with explicit authorization.
 
@@ -119,6 +128,29 @@ Use `agent_configure` with the session `id` to update mutable settings. During a
 When DSH reports `recovery.phase = "needs_model"`, stale pending settings are cleared. Select an available model with `agent_configure`, check the new reasoning levels, then send explicitly. For sessions managed by the parent, make this selection from the parent.
 
 ## Use
+
+### Attachments for parent agents
+
+Use `agent_spawn` or `agent_send` with `attachments` to send authorized files. Use a relative path inside the target session directory, a completed `agent_upload` ID, or an earlier attachment reference. Check `attachmentContext` for provider capabilities. The receipt includes `promptSeq`, the actual delivery mode and any warnings. See [P4 dispatch examples, access boundaries and verification](docs/multimodal-p4.md).
+
+For a generated file, ask the agent to write a line such as `[[dock-file:reports/result.pdf]]` outside code fences. The file must be inside that session's workspace. The bridge also collects native ACP payloads. Find `bridge/attachments` in `agent_get` or `agent_wait`, reuse the event reference or call `agent_download` for verified assembly in chunks.
+
+### Attachments in the panel
+
+Use the paperclip, paste files or drop them onto the panel. The panel transfers a local copy to Agent Dock before you send. Remove a file with **×** to cancel or discard the upload. Drafts are local to the open panel. An older running bridge needs an idle restart before uploads become available.
+
+- Draft images appear above the message in a horizontally scrolling strip. Click a thumbnail for the full preview, use the selector below it to change delivery, or click × to remove it. Warnings stay visible below the strip. Expand the image budget under the message for the last measurement and delivery details.
+- Click a sent or returned filename to preview images, audio, video, plain text or PDF pages. History previews are limited to 8 MiB. Text previews show the first 64 KiB. **另存为…** opens the Windows save dialog and checks the complete copy. Choose a new local filename. Existing files are preserved.
+- Open **附件库** in the header to check usage and add a copy from another conversation to your current draft. Images return to automatic mode and other files return to path mode.
+- **清理** appears only for archived copies. Confirming removes the selected local copy. The message, original workspace file and other copies remain. The removed copy's preview and path stop working.
+- If the host blocks local media URLs, audio and video up to 8 MiB can use a local player with play, pause and seek controls. Codec support depends on the host. Previewing an attachment does not send it to a model.
+- **会话操作 → 用量 → 图片传输** shows processed inline bytes per measured primary request in the latest turn. The draft shows the last observation separately from its estimate. DSH uses its optional usage integration. Antigravity and Claude Code use separate opt-in loopback relays, disabled by default. Each relay handles request bodies and authentication headers in memory. See [configuration, measurement limits and tests](docs/multimodal-p2.md).
+- **按需路径** sends the path of the local copy. Reading it depends on the Harness and its permissions. A later tool call can send file contents to the provider.
+- **直接注入** sends complete content in the prompt. Only images can be sent automatically. Antigravity, Claude Code and DSH accept UTF-8 text. Antigravity and Claude Code can forward PDF originals when the adapter advertises embedded resources. DSH offers PDF by path. Video injection targets Antigravity only. Check [P3 formats, limits and tests](docs/multimodal-p3.md) and the selected endpoint's capabilities.
+- **自动** estimates this turn's image bytes using original file sizes. An image over 2 MiB, a projected total over 10 MiB or an unknown historical image payload defaults to a path. The panel reserves space for all explicit inline images before applying the remaining budget to automatic images in selection order. A completed request cannot guarantee which images the next request will contain.
+- The current implementation accepts up to 16 files per turn, 512 MiB per file, and 32 MiB of inline attachment data per turn. Sent copies remain in `<state>\work\attachments` after archive. Unsent copies expire after 24 hours of inactivity at the next hourly cleanup or on bridge restart. After a restart, remove and re-add draft files. An interrupted approval cannot authorize a new turn. See [upload policy](docs/multimodal-p1.md) and [recovery and compatibility checks](docs/multimodal-p5.md).
+
+### Conversations
 
 - Press **+** to start a temporary draft. Choose a Harness, model and reasoning level in the composer. Looking up options can open a short-lived ACP session without sending a prompt. The conversation appears in the list when you send your first message. Press Enter to send or Shift+Enter for a new line.
 - After the first send, the Harness and working directory stay fixed. For DSH, choose the sandbox permission and any installed work preset before sending. Model, reasoning level and supported Claude Code or Antigravity permission changes during a turn apply to the next message. Each reply shows the settings recorded at send time.

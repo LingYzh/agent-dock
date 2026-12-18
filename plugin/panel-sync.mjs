@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { usageSummary } from './usage.mjs';
 import { compactPanelEvent } from './panel-detail.mjs';
 import { sessionSettings } from './session-config.mjs';
+import { attachmentContext } from './attachment-context.mjs';
 
 const maxEvents = 200;
 const maxBytes = 256 * 1024;
@@ -140,6 +141,7 @@ export function panelSync(registry, args = {}) {
     response.agent = {
         id: agent.id, name: agent.name, provider: agent.provider || 'agy', origin: agent.origin, status: agent.status,
         sessionId: agent.sessionId, cwd: agent.cwd, worktree: agent.worktree, ...sessionSettings(agent), archive: agent.archive, info: { protocolVersion: agent.info?.protocolVersion },
+        attachmentContext: attachmentContext(agent),
         configOptions: args.stable && !args.choices ? agent.configOptions?.map(({ id, category, currentValue, options }) => ({
             id, category, currentValue, options: options?.filter(option => option.value === currentValue).map(({ value, name, group, modelProvider }) => ({ value, name, group, modelProvider }))
         })) : agent.configOptions, availableCommands: (agent.availableCommands || []).map(({ name }) => ({ name })),

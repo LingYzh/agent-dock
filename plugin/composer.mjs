@@ -234,17 +234,17 @@ export function createComposer({ invoke, performAction, update, showError }) {
         const reselect = !drafting && current.config.reselect;
         const retry = drafting ? draft.failed : reselect && !current.config.options.model.length;
         input.disabled = readonly || locked;
-        input.rows = drafting ? 3 : 2;
+        input.rows = drafting && !next.files.present ? 3 : 2;
         input.placeholder = drafting ? '输入任务或问题…' : '发送后续指令…';
         $('#send').hidden = busy;
         $('#cancel').hidden = !busy;
         setAvailability($('#cancel'), locked && '正在同步会话。', '停止');
         setAvailability($('#preview-toggle'), !input.value.trim() && '输入消息后即可预览 Markdown。', input.hidden ? '继续编辑' : 'Markdown 预览');
-        const reason = locked ? '正在等待会话就绪。' : busy ? '请等待当前回复结束。' :
-            reselect ? '请重新选择 DSH 模型。' : !input.value.trim() ? '请输入消息后再发送。' : drafting && !draft.config?.harness ? '请先选择 Harness。' :
+        const reason = locked ? '正在等待会话就绪。' : busy ? '请等待当前回复结束。' : next.files.reason ||
+            (reselect ? '请重新选择 DSH 模型。' : !input.value.trim() && !next.files.present ? '请输入消息后再发送。' : drafting && !draft.config?.harness ? '请先选择 Harness。' :
             drafting && draft.request ? '正在读取选项。' : retry ? '请重新读取选项。' :
             drafting && !validPath(workspace()) ? '请填写工作目录的绝对路径。' :
-            drafting && needsModelSelection(draft.catalog) ? '请先选择可用模型。' : '';
+            drafting && needsModelSelection(draft.catalog) ? '请先选择可用模型。' : '');
         setAvailability($('#send'), reason, '发送');
         $('#retry-catalog').hidden = !retry;
         $('#discard-pending').hidden = !pending || readonly;
@@ -293,14 +293,14 @@ export function createComposer({ invoke, performAction, update, showError }) {
         const id = view.agent.id;
         return performAction(() => invoke('panel_action', { action: 'configure', id, clearPending: true }));
     };
-    async function create(prompt) {
+    async function create(prompt, attachments) {
         const { harness, model, effort, mode, preset } = draft.config;
         const result = await invoke('panel_action', {
-            action: 'create', provider: harness, prompt, model, thoughtLevel: effort, permissionMode: mode, workMode: preset,
+            action: 'create', provider: harness, prompt, attachments, model, thoughtLevel: effort, permissionMode: mode, workMode: preset,
             [draft.isolated ? 'worktreeRepo' : 'cwd']: workspace()
         });
         draft = {};
         return result;
     }
-    return { bindWorkspace, create, render, dismiss };
+    return { bindWorkspace, create, render, dismiss, draftContext: () => draft.catalog?.attachmentContext };
 }

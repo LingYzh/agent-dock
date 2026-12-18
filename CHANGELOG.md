@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 — 2026-12-18
+
+- Pick, paste or drop attachments in the composer. Preview images, audio, video, text and PDFs, reuse history in a draft, and save verified copies through the Windows save dialog.
+- Choose a managed path or direct input per file when supported by the selected harness and provider. Automatic image delivery uses a 2 MiB per-image threshold and a 10 MiB estimated context budget. Manual overrides keep the warning visible.
+- Show measured image traffic separately from the next-turn estimate. Antigravity and Claude Code measurement is opt-in. DSH uses its optional usage integration.
+- Let parent agents upload chunks, reference workspace files and history, and download returned files. Collect native file blocks and explicit workspace declarations. Ordinary links stay in the conversation.
+- Verify attachment integrity, handle retries and interruptions, and require confirmation before removing archived copies. Fix Windows volume checks and rollback for Unicode filenames.
+- Follow the Windows user's manual proxy settings by default across the three harnesses. Local connections stay direct.
+
 ## 1.2.0 — 2026-12-13
 
 - **Migration** — The MCP server is now `agent_dock`. Replace `mcp__agy_acp_probe__` with `mcp__agent_dock__` in saved tool calls. The panel resource URI and existing session storage remain compatible.

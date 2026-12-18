@@ -5,13 +5,14 @@ import { renderMarkdown } from './markdown.mjs';
 import { linkTarget } from './link-target.mjs';
 import { tokenComposition, cacheHitRate } from './usage.mjs';
 import { panelSyncArgs, readPanelUpdate, mergePanelState, prependPanelHistory, appendPanelHistory, pollDelay, createPanelCache } from './panel-state.mjs';
-import { createIcons, Brain, Eye, Folder, Square, ArrowUp, Check, ChevronDown, Plus, RefreshCw, Pencil, Terminal, FileSearch, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow } from 'lucide';
+import { createIcons, Paperclip, Brain, Eye, Folder, Square, ArrowUp, Check, ChevronDown, Plus, RefreshCw, Pencil, Terminal, FileSearch, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow } from 'lucide';
 import { createComposer, harnessLabel, turnLabel } from './composer.mjs';
 import { setupPanelActions } from './panel-actions.mjs';
 import { createTimelineWindow } from './timeline-window.mjs';
+import { setupAttachments, measuredImages } from './panel-attachments.mjs';
 
 // Import only used control icons; the header uses the original Agent Dock brand asset.
-createIcons({ icons: { Eye, Folder, Square, ArrowUp, Check, ChevronDown, Plus, RefreshCw, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, Pencil, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow }, attrs: { class: 'ui-icon', width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true', focusable: 'false' } });
+createIcons({ icons: { Paperclip, Eye, Folder, Square, ArrowUp, Check, ChevronDown, Plus, RefreshCw, CircleCheck, X, Pin, Copy, PanelLeft, Search, Ellipsis, Download, Archive, Pencil, SlidersHorizontal, MessagesSquare, ChartNoAxesColumn, Activity, Network, Workflow }, attrs: { class: 'ui-icon', width: 16, height: 16, 'stroke-width': 1.75, 'aria-hidden': 'true', focusable: 'false' } });
 
 const embedded = window.parent !== window;
 // A full-height panel scrolls internally. Measuring its intrinsic document height
@@ -60,6 +61,9 @@ const promptField = document.querySelector('#prompt');
 setupAppearance();
 const panelActions = setupPanelActions({ invoke, performAction, current: () => state, locate, showMessage });
 const composer = createComposer({ invoke, performAction, update: updateComposer, showError });
+let uploadsSupported = false;
+let attachmentHistory = false;
+const attachments = setupAttachments({ invoke, update: updateComposer, showError });
 let hit;
 let targetKey;
 
@@ -247,7 +251,11 @@ async function invoke(name, args = {}, signal) {
     }
     const timeout = panelRead ? AbortSignal.timeout(15000) : undefined;
     const response = await fetch('/tool', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, arguments: args }), signal: signal && timeout ? AbortSignal.any([signal, timeout]) : signal || timeout });
-    const result = await response.json();
+    const result = await response.json().catch(error => {
+        if (signal?.aborted || error?.name === 'AbortError') throw error;
+        if (response.ok && name === 'panel_upload') throw new Error('UPLOAD_RECEIPT_INTERRUPTED');
+        throw error;
+    });
     if (!response.ok) throw new Error(result.error || '连接失败');
     return result;
 }
@@ -441,6 +449,9 @@ function renderConversationRow(item, id) {
     } else {
         const message = element('div', `message ${item.type}`);
         message.append(element('div', 'message-label', item.type === 'user' ? '任务指令' : item.type === 'assistant' ? '子代理' : '执行提示'), ['user', 'assistant'].includes(item.type) ? markdownBody('message-body', item.text) : element('div', 'message-body', item.text));
+        for (const file of item.attachments || []) {
+            message.append(attachments.sentFile(file, id, item.seq, attachmentHistory));
+        }
         if (item.type === 'assistant' && item.settings) {
             const setting = element('small', '', turnLabel(state?.provider, item.settings));
             setting.title = [setting.textContent, item.settings.providerName || item.settings.modelProvider].filter(Boolean).join(' · ');
@@ -711,7 +722,10 @@ function updateComposer() {
     const locked = !connectionReady || actionPending || (!drafting &&
         (selectionSync || !['idle', 'completed', 'cancelled', 'running', 'blocked'].includes(state?.status)));
     const ready = !locked && !readonly && !drafting && state?.recovery?.phase !== 'needs_model' && !['running', 'blocked'].includes(state?.status);
-    composer.render({ drafting, readonly, locked, agent: state, conversation: currentView === 'conversation', usage: usageState });
+    const conversation = currentView === 'conversation';
+    const files = attachments.render({ id: selected, active: conversation && !readonly && (drafting || !!selected),
+        locked, supported: uploadsSupported, context: drafting ? composer.draftContext() : state?.attachmentContext });
+    composer.render({ drafting, readonly, locked, agent: state, conversation, usage: usageState, files });
     document.querySelector('#closed-hint').hidden = state?.status !== 'closed';
     for (const button of document.querySelectorAll('#manage, #find, #pin, #rename, #export')) button.disabled = !state || selectionSync || actionPending;
     for (const button of document.querySelectorAll('#pin, #rename')) button.hidden = readonly;
@@ -790,6 +804,22 @@ function renderUsage(agent) {
     }
     actions.hidden = agent.origin === 'codex';
     container.replaceChildren(actions);
+    const imageContext = agent.attachmentContext;
+    if (imageContext?.recentImageRequests) {
+        const label = [harnessLabel(agent.provider), imageContext.modelProvider].filter(Boolean).join(' / ');
+        const images = usageSection('图片传输 · ' + label);
+        const sample = imageContext.lastRequest;
+        images.append(element('p', 'usage-note', sample ? measuredImages(sample) : '最后一次主请求未取得计量'));
+        const grid = element('div', 'usage-grid');
+        const start = imageContext.requestCount - imageContext.recentImageRequests.length;
+        for (const [index, row] of imageContext.recentImageRequests.entries()) {
+            const title = '主请求 ' + (start + index + 1) + (row ? ' · 内联 ' + row.inlineCount + ' 张' : '');
+            grid.append(usageCard(title, row ? row.inlineBytes.toLocaleString() + ' B' : '未知'));
+        }
+        images.append(grid, element('p', 'usage-note',
+            '最近一轮的主请求，最多显示末 12 次。按 Harness 发出的图片内容计量，不含 Base64 开销、文件上传或后续代理转发。'));
+        container.append(images);
+    }
     const totals = usageSection('会话累计');
     totals.append(element('p', 'usage-note', session.fromReport ? `来自 /usage 报告${session.approximate ? ' · 缩写数字按估算显示' : ''}` : `${session.turns} 轮对话 · tokens`));
     const grid = element('div', 'usage-grid');
@@ -941,6 +971,11 @@ async function refresh(loadLegacyHistory = false) {
         const args = panelSyncArgs(state, selected, listRevision, loadLegacyHistory === true, selectionSync);
         const result = await readPanelUpdate(params => invoke('panel_sync', { ...params, stable: true, choices: true }, request.controller.signal), args);
         if (generation !== version || request.controller.signal.aborted) return;
+        attachments.syncUploads(result.uploadEpoch);
+        if (result.uploads) uploadsSupported = true;
+        if (result.attachmentHistory) attachmentHistory = true;
+        if (result.attachmentDownloads) attachments.enableDownloads();
+        if (result.attachmentLibrary) document.querySelector('#library-open').hidden = false;
         if (result.defaultCwd) composer.bindWorkspace(result.ownerCwd, result.defaultCwd, true);
         if (result.agents) agents = result.agents;
         listRevision = result.revision;
@@ -1139,12 +1174,14 @@ document.querySelector('#archive').onclick = function archiveAgent() {
 document.querySelector('#composer').onsubmit = function sendPrompt(event) {
     event.preventDefault();
     const prompt = promptField.value.trim();
-    if (!prompt || document.querySelector('#send').disabled || state?.origin === 'codex' || (!drafting && !selected)) return;
+    const refs = attachments.references();
+    if ((!prompt && !refs) || document.querySelector('#send').disabled || state?.origin === 'codex' || (!drafting && !selected)) return;
     const id = selected;
     const draft = promptField.value;
     return performAction(async function send() {
         if (!id) {
-            const agent = await composer.create(prompt);
+            const agent = await composer.create(prompt, refs);
+            attachments.sent(id);
             drafts.delete(undefined);
             if (!drafting) return;
             agents = [...agents.filter(item => item.id !== agent.id), agent];
@@ -1153,7 +1190,8 @@ document.querySelector('#composer').onsubmit = function sendPrompt(event) {
             renderList();
             return;
         }
-        await invoke('agent_send', { id, prompt });
+        await invoke('agent_send', { id, prompt, attachments: refs });
+        attachments.sent(id);
         if (drafts.get(id) === draft) drafts.delete(id);
         if (id !== selected || promptField.value !== draft) return;
         promptField.value = '';
