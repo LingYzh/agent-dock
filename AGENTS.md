@@ -3,6 +3,7 @@
 ## Agent Dock 2.0 handoff
 
 - For 2.0 work, start with the [current handoff](docs/agent-dock-2.0-plan.md#接手进度), then read the [design decisions](docs/agent-dock-2.0-plan.md#设计动机与决策记录) and [migration boundaries](.Codex/memory/architecture.md#migration-boundaries). The plan defines the target. The 1.x implementation and test results describe the baseline.
+- Include [attachment permissions](docs/agent-dock-2.0-plan.md#35-附件权限), [delivery](docs/agent-dock-2.0-plan.md#46-多模态收发), [image metering](docs/agent-dock-2.0-plan.md#47-图片计量), [migration](docs/agent-dock-2.0-plan.md#61-附件随会话迁移) and [T12–T14](docs/agent-dock-2.0-plan.md#多模态验收) in 2.0 handoffs. The 1.x attachment P0–P5 records are baseline evidence only. Track 2.0 progress in the plan.
 - Check `git status --short --branch` and the latest commit against the handoff before continuing the requested phase. If the plan is missing, check the checkout and revision before inferring 2.0 requirements from the plugin.
 - After each implementation batch, update the handoff in the plan with completed work, verification, unresolved issues and the next step. Keep one progress record. Record lasting architecture decisions in project memory.
 
