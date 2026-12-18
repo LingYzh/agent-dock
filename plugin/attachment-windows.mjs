@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { open, realpath, unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -8,10 +9,21 @@ export function normalizeDrive(file) {
     return file.replace(/^[a-z]:/, drive => drive.toUpperCase());
 }
 
+// Prefer in-process compilation on PowerShell 7. Windows PowerShell's
+// external Add-Type compiler can stall on isolated Windows Server hosts.
+function handleInspector() {
+    const programs = process.env.ProgramW6432 || process.env.ProgramFiles;
+    if (programs && path.isAbsolute(programs)) {
+        const pwsh = path.join(programs, 'PowerShell/7/pwsh.exe');
+        if (existsSync(pwsh)) return pwsh;
+    }
+    return path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+}
+
 // The Windows child inherits a duplicate of the already-open file as stdin.
 // Resolving a pathname again would race a parent directory or junction swap.
 export async function openedPath(input, temp, signal) {
-    const executable = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    const executable = handleInspector();
     // Add-Type writes compiler files below TEMP. Resolve the private scratch
     // directory independently of the file handle being inspected.
     const scratch = await realpath(temp);
@@ -52,7 +64,7 @@ if (!$length -or $length -ge $path.Capacity) { throw 'Cannot resolve file handle
     signal?.throwIfAborted();
     if (code !== 0 || !result.startsWith('\\\\?\\')) {
         const reason = child.killed ? '超时' : code === 0 ? '输出无效' : '退出码 ' + code;
-        throw new Error('无法验证工作目录附件的实际路径（' + stage + '，' + reason + '）');
+        throw new Error('无法验证工作目录附件的实际路径（' + path.basename(executable) + '，' + stage + '，' + reason + '）');
     }
     return result.startsWith('\\\\?\\UNC\\') ? '\\\\' + result.slice(8) : result.slice(4);
 }

@@ -28,6 +28,8 @@ The [six required scenarios](../../docs/agent-dock-2.0-plan.md#六组必测场�
 
 ## Windows 1.3.1
 
+For workspace attachments, inspect the final path of the open handle before copying. Prefer the fixed system installation of PowerShell 7 to avoid external compiler stalls on Windows Server. Windows PowerShell 5.1 is used when that installation is absent. Never retry a failed inspection with weaker checks.
+
 The 1.3.1 plugin adds attachments to the 1.2.0 marketplace and state layout. Preserve the existing MCP key, panel URI and state directory. Include managed attachment copies when backing up session journals. Unsent upload IDs expire on bridge restart. See the [upgrade guide](../../docs/windows-setup.md) and [P5 checks](../../docs/multimodal-p5.md).
 
 ## 1.x multimodal investigation
