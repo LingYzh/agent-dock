@@ -345,7 +345,8 @@ async function main() {
         const osEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
             /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|OS|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|PROGRAMDATA)$/i.test(name)));
         Object.assign(osEnv, { HOME: directory, USERPROFILE: directory, LOCALAPPDATA: directory,
-            APPDATA: directory, TMP: directory, TEMP: directory });
+            APPDATA: directory, TMP: directory, TEMP: directory,
+            PSModulePath: path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/Modules') });
         bridge = spawn(process.execPath, [path.join(root, 'plugin/service.mjs')], {
             env: { ...osEnv, AGY_BIN: process.execPath, AGENT_DOCK_HOME: directory, AGENT_DOCK_STATE_DIR: stateAlias },
             stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true

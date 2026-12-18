@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { open, unlink } from 'node:fs/promises';
+import { open, realpath, unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 
@@ -12,15 +12,20 @@ export function normalizeDrive(file) {
 // Resolving a pathname again would race a parent directory or junction swap.
 export async function openedPath(input, temp, signal) {
     const executable = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    // Add-Type writes compiler files below TEMP. Resolve the private scratch
+    // directory independently of the file handle being inspected.
+    const scratch = await realpath(temp);
     const script = String.raw`
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::Error.WriteLine('compiler')
 Add-Type -Namespace Dock -Name FilePath -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("kernel32.dll")]
 public static extern System.IntPtr GetStdHandle(int kind);
 [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
 public static extern uint GetFinalPathNameByHandle(System.IntPtr file, System.Text.StringBuilder path, uint capacity, uint flags);
 '@
+[Console]::Error.WriteLine('handle')
 $path = New-Object System.Text.StringBuilder 32768
 $length = [Dock.FilePath]::GetFinalPathNameByHandle([Dock.FilePath]::GetStdHandle(-10), $path, $path.Capacity, 0)
 if (!$length -or $length -ge $path.Capacity) { throw 'Cannot resolve file handle' }
@@ -29,17 +34,26 @@ if (!$length -or $length -ge $path.Capacity) { throw 'Cannot resolve file handle
     signal?.throwIfAborted();
     const child = spawn(executable, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
         Buffer.from(script, 'utf16le').toString('base64')], {
-        stdio: [input.fd, 'pipe', 'ignore'], env: { ...process.env, TMP: temp, TEMP: temp },
+        stdio: [input.fd, 'pipe', 'pipe'], env: { ...process.env, TMP: scratch, TEMP: scratch },
         windowsHide: true, signal, timeout: 10000
     });
     let result = '';
+    let stage = '启动';
+    // Report only fixed stage names. PowerShell diagnostics can contain user paths.
+    child.stderr.setEncoding('utf8').on('data', chunk => {
+        if (chunk.includes('handle')) stage = '读取句柄';
+        else if (chunk.includes('compiler')) stage = '编译';
+    });
     child.stdout.setEncoding('utf8').on('data', chunk => { result += chunk; });
     const code = await new Promise((resolve, reject) => {
         child.once('error', reject);
         child.once('close', resolve);
     });
     signal?.throwIfAborted();
-    if (code || !result.startsWith('\\\\?\\')) throw new Error('无法验证工作目录附件的实际路径');
+    if (code !== 0 || !result.startsWith('\\\\?\\')) {
+        const reason = child.killed ? '超时' : code === 0 ? '输出无效' : '退出码 ' + code;
+        throw new Error('无法验证工作目录附件的实际路径（' + stage + '，' + reason + '）');
+    }
     return result.startsWith('\\\\?\\UNC\\') ? '\\\\' + result.slice(8) : result.slice(4);
 }
 
