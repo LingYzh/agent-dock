@@ -340,7 +340,12 @@ async function main() {
         await symlink(stateTarget, stateAlias, 'junction');
         await symlink(path.join(directory, 'work'), path.join(stateTarget, 'work'), 'junction');
         await writeFile(path.join(fixture, 'acp'), acpSource());
-        const osEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => ['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'OS', 'TEMP', 'TMP'].includes(name.toUpperCase())));
+        // PowerShell and its Add-Type compiler need a usable Windows profile
+        // even in the isolated bridge. Never inherit the runner's user data.
+        const osEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+            /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|COMSPEC|SYSTEMDRIVE|OS|PROGRAMFILES|PROGRAMFILES\(X86\)|PROGRAMW6432|PROGRAMDATA)$/i.test(name)));
+        Object.assign(osEnv, { HOME: directory, USERPROFILE: directory, LOCALAPPDATA: directory,
+            APPDATA: directory, TMP: directory, TEMP: directory });
         bridge = spawn(process.execPath, [path.join(root, 'plugin/service.mjs')], {
             env: { ...osEnv, AGY_BIN: process.execPath, AGENT_DOCK_HOME: directory, AGENT_DOCK_STATE_DIR: stateAlias },
             stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true
