@@ -1,17 +1,17 @@
-# Agent Dock 1.3.0 安装与升级
+# Agent Dock 1.3.1 安装与升级
 
 适用于 Windows 10/11、Node.js 22 及以上版本、npm、Git、Codex 桌面端和 CLI。独立 DSH 需要 Windows x64。首次安装需要访问 GitHub 和 npm 公共仓库。
 
 ## 使用发布包
 
-在 [GitHub 发布页](https://github.com/LingYzh/agent-dock/releases/tag/v1.3.0) 下载 Windows ZIP 和 `SHA256SUMS.txt`。在下载目录用 PowerShell 核对校验和，解压后进入包含 `install.ps1` 的目录。
+在 [GitHub 发布页](https://github.com/LingYzh/agent-dock/releases/tag/v1.3.1) 下载 Windows ZIP 和 `SHA256SUMS.txt`。在下载目录用 PowerShell 核对校验和，解压后进入包含 `install.ps1` 的目录。
 
 ```powershell
-$zip = 'agent-dock-1.3.0-windows.zip'
+$zip = 'agent-dock-1.3.1-windows.zip'
 $expected = ((Get-Content -LiteralPath .\SHA256SUMS.txt -Raw).Trim() -split '\s+')[0]
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw '校验和不匹配' }
-Expand-Archive -LiteralPath $zip -DestinationPath .\dock-1.3.0
-Set-Location .\dock-1.3.0\agent-dock-1.3.0
+Expand-Archive -LiteralPath $zip -DestinationPath .\dock-1.3.1
+Set-Location .\dock-1.3.1\agent-dock-1.3.1
 ```
 
 新装时可选用空间充足的盘符。以下命令把运行时、npm 缓存和默认会话目录放在指定位置。Codex 的插件缓存仍由客户端管理。
@@ -23,7 +23,7 @@ $dockHome = 'D:\Tools\AgentDock'
 codex plugin list --marketplace agent-dock --json
 ```
 
-安装脚本准备运行时，并将 Git 插件源固定到 `v1.3.0`。环境检查只检查路径和依赖。登录、可用模型与实际调用需要分别验证。
+安装脚本准备运行时，并将 Git 插件源固定到 `v1.3.1`。环境检查只检查路径和依赖。登录、可用模型与实际调用需要分别验证。
 
 ## 升级已有安装
 
@@ -49,4 +49,4 @@ codex plugin list --marketplace agent-dock --json
 
 ## 验收
 
-确认插件列表中 `agent-dock@agent-dock` 已启用，版本为 `1.3.0`。调用 `agent_list` 核对会话和归档数量，再打开面板检查历史、思考行和模型搜索。查看面板和模型目录不发送模型提示词。真实任务会使用目标端点的额度。
+确认插件列表中 `agent-dock@agent-dock` 已启用，版本为 `1.3.1`。调用 `agent_list` 核对会话和归档数量，再打开面板检查历史、思考行和模型搜索。查看面板和模型目录不发送模型提示词。真实任务会使用目标端点的额度。

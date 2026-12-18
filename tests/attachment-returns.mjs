@@ -11,7 +11,8 @@ import { createAttachmentStore } from '../plugin/attachment-store.mjs';
 import { copyVerified } from '../plugin/attachment-windows.mjs';
 import { searchHistory, exportHistory } from '../plugin/panel-history.mjs';
 
-const root = await mkdtemp(path.join(tmpdir(), 'dock-return-'));
+// Mirror sessionDirectory even when Windows exposes TEMP through a short name or alias.
+const root = await mkdtemp(path.join(await fs.promises.realpath(tmpdir()), 'dock-return-'));
 try {
     const mixed = createReturns(root);
     mixed.collect({ type: 'text', text: '[[dock-file:sheet.pdf]]' });

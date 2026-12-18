@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { Client } from '../plugin/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { StdioClientTransport } from '../plugin/node_modules/@modelcontextprotocol/sdk/dist/esm/client/stdio.js';
 import path from 'node:path';
@@ -329,7 +329,7 @@ async function checkAgentAttachments(local, directory, fixture, source) {
 }
 
 async function main() {
-    const directory = await mkdtemp(path.join(tmpdir(), 'attachment-bridge-'));
+    const directory = await mkdtemp(path.join(await realpath(tmpdir()), 'attachment-bridge-'));
     const fixture = path.join(directory, 'work', 'fixture');
     let bridge;
     const stateAlias = path.join(directory, 'redirected-state');

@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.3.0 — 2026-12-18
+## 1.3.1 — 2026-12-18
+
+This is the first stable Windows download in the 1.3 series. Use v1.3.1 for the attachment features below. Windows tests now resolve the temporary directory to its canonical path before comparing workspaces, preserving the hard-link and junction checks.
+
+## 1.3.0 — 2026-12-18 (Git tag only)
 
 - Pick, paste or drop attachments in the composer. Preview images, audio, video, text and PDFs, reuse history in a draft, and save verified copies through the Windows save dialog.
 - Choose a managed path or direct input per file when supported by the selected harness and provider. Automatic image delivery uses a 2 MiB per-image threshold and a 10 MiB estimated context budget. Manual overrides keep the warning visible.

@@ -2,7 +2,7 @@
 
 ## Planned 2.0 work
 
-Start with the [2.0 handoff](../../docs/agent-dock-2.0-plan.md#接手进度) and [decision record](../../docs/agent-dock-2.0-plan.md#设计动机与决策记录). The plan owns progress, scope and acceptance criteria. The notes starting at **Windows 1.3.0** below describe the earlier implementation and historical evidence. They do not establish 2.0 test results.
+Start with the [2.0 handoff](../../docs/agent-dock-2.0-plan.md#接手进度) and [decision record](../../docs/agent-dock-2.0-plan.md#设计动机与决策记录). The plan owns progress, scope and acceptance criteria. The notes starting at **Windows 1.3.1** below describe the earlier implementation and historical evidence. They do not establish 2.0 test results.
 
 ### Migration boundaries
 
@@ -26,9 +26,9 @@ The [six required scenarios](../../docs/agent-dock-2.0-plan.md#六组必测场�
 - Verify the current Provider binding before applying events. Confirm task termination independently of event delivery. Track contiguous consumption separately from the latest journal position.
 - Inspect the actual launch path and dependencies. Distinguish local repair and rollback from installing a recommended or newer combination.
 
-## Windows 1.3.0
+## Windows 1.3.1
 
-The 1.3.0 plugin adds attachments to the 1.2.0 marketplace and state layout. Preserve the existing MCP key, panel URI and state directory. Include managed attachment copies when backing up session journals. Unsent upload IDs expire on bridge restart. See the [upgrade guide](../../docs/windows-setup.md) and [P5 checks](../../docs/multimodal-p5.md).
+The 1.3.1 plugin adds attachments to the 1.2.0 marketplace and state layout. Preserve the existing MCP key, panel URI and state directory. Include managed attachment copies when backing up session journals. Unsent upload IDs expire on bridge restart. See the [upgrade guide](../../docs/windows-setup.md) and [P5 checks](../../docs/multimodal-p5.md).
 
 ## 1.x multimodal investigation
 

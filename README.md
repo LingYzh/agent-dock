@@ -2,7 +2,7 @@
 
 Manage Antigravity, Claude Code and DeepSeek Harness as local ACP subagents from Codex desktop, with a shared conversation panel.
 
-**Windows · `1.3.0` · MIT**
+**Windows · `1.3.1` · MIT**
 
 [安装、升级与跨设备配置（中文）](docs/windows-setup.md) · [What's new](CHANGELOG.md) · [DSH provider setup](integrations/dsh/README.md)
 
@@ -27,7 +27,7 @@ The panel can open before sign-in. Each provider is independent. Creating a sess
 In PowerShell:
 
 ```powershell
-codex plugin marketplace add https://github.com/LingYzh/agent-dock.git --ref v1.3.0
+codex plugin marketplace add https://github.com/LingYzh/agent-dock.git --ref v1.3.1
 codex plugin add agent-dock@agent-dock
 ```
 
@@ -37,7 +37,7 @@ After installing or upgrading through the CLI, open the desktop's plugin list on
 
 In the current chat, open the right content panel's **+ → More tools → Agent Dock**. Clicking the plugin's management card opens plugin details instead of the agent panel. You can also mention Agent Dock in the chat and ask it to open the panel or create an agent.
 
-### Upgrading to 1.3.0
+### Upgrading to 1.3.1
 
 Finish active turns and save unsent drafts before reloading. For a Git marketplace install, run the new ZIP's installer with the same home and state directories. A local checkout can keep its local marketplace and use `-SkipPluginRegistration` after rebuilding. Avoid installing both sources.
 
@@ -47,7 +47,7 @@ From beta.4, update saved tool references from `agy_acp_probe` to `agent_dock`, 
 
 ## Check the environment / choose another drive
 
-Download and extract the [GitHub release](https://github.com/LingYzh/agent-dock/releases/tag/v1.3.0), or clone this repository at that tag. Run inside the extracted/cloned directory:
+Download and extract the [GitHub release](https://github.com/LingYzh/agent-dock/releases/tag/v1.3.1), or clone this repository at that tag. Run inside the extracted/cloned directory:
 
 ```powershell
 # Read-only environment report; no Agent prompts or authentication checks.
